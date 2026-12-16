@@ -6,6 +6,7 @@ which imports `MODEL_NAME` from here, never pulls in PyTorch or loads weights.
 """
 
 import io
+import os
 from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
@@ -16,7 +17,11 @@ if TYPE_CHECKING:
 # Must match `UShapeModelWrapper.name`; model choice is out of scope for now.
 MODEL_NAME = "U-Shape"
 
-ENHANCED_CONTENT_TYPE = "image/png"
+ENHANCED_CONTENT_TYPE = "image/jpeg"
+ENHANCED_EXTENSION = "jpg"
+# Longest side of the Enhanced Image; a larger Original is scaled down to it.
+MAX_LONG_EDGE = int(os.environ.get("ENHANCED_MAX_LONG_EDGE", "4096"))
+JPEG_QUALITY = int(os.environ.get("ENHANCED_JPEG_QUALITY", "90"))
 
 
 def load_model() -> "AbstractModel":
@@ -26,15 +31,54 @@ def load_model() -> "AbstractModel":
     return AbstractModel.get_model(MODEL_NAME)
 
 
+def _transfer_residual(model: "AbstractModel", degraded: Image.Image) -> Image.Image:
+    """Apply the change the model makes at its input size to the full-size `degraded`.
+
+    The model only sees a small square copy, so its output has lost the photo's
+    detail and shape. Adding the upsampled difference between that output and its
+    input to `degraded` keeps both. Relies on the input and the normalised output
+    being RGB in [0, 1], as U-Shape's are.
+    """
+    import numpy as np
+    import torch
+
+    with torch.no_grad():
+        model_input = model.preprocessing(degraded)
+        model_output = model.normalize_output(model.forward(model_input))
+    change = (model_output.reshape(model_input.shape) - model_input).permute(1, 2, 0)
+
+    pixels = np.array(degraded)
+    # One channel at a time, to bound memory on large photos.
+    for channel in range(3):
+        correction = Image.fromarray(change[..., channel].numpy()).resize(
+            degraded.size, Image.Resampling.BICUBIC
+        )
+        corrected = pixels[..., channel] + np.asarray(correction) * 255
+        pixels[..., channel] = np.rint(corrected).clip(0, 255)
+    return Image.fromarray(pixels)
+
+
 def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
-    """Run `model` on an uploaded photo's bytes and return the Enhanced Image as PNG."""
+    """Run `model` on an uploaded photo's bytes and return the Enhanced Image as JPEG.
+
+    The Enhanced Image has the Original's size as displayed (EXIF orientation
+    applied), scaled down if its long edge exceeds `MAX_LONG_EDGE`. None of the
+    Original's EXIF, and so no GPS position, is carried over.
+    """
     with Image.open(io.BytesIO(original)) as image:
+        # The colour profile says how to read the pixels, which are kept as they
+        # are. A non-RGB profile would not fit the RGB output.
+        icc_profile = (
+            image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+        )
         # Phone photos are often stored sideways with an EXIF orientation tag,
         # and PNGs may carry an alpha channel the 3-channel model rejects.
         degraded = ImageOps.exif_transpose(image).convert("RGB")
-
-    enhanced: Image.Image = model.predict(degraded)[0]  # predict() returns a list
+    # Only ever scales down, keeping the aspect ratio.
+    degraded.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)
 
     buffer = io.BytesIO()
-    enhanced.save(buffer, "PNG")
+    _transfer_residual(model, degraded).save(
+        buffer, "JPEG", quality=JPEG_QUALITY, icc_profile=icc_profile
+    )
     return buffer.getvalue()

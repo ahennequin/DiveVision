@@ -34,7 +34,7 @@ export function BeforeAfter({ before, after }: Props) {
 
   useEffect(() => {
     let active = true;
-    // Both images share the same size: the model resizes back to the Original's.
+    // The Enhanced Image has the Original's shape, and its size up to the backend's long-edge cap.
     // (Callback form: react-native-web has no promise-returning getSize.)
     Image.getSize(
       after,

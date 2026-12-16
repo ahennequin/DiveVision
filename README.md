@@ -133,6 +133,11 @@ All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorizati
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket) or `failed`.
 
+The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
+without any of its EXIF, GPS included. An Original whose long edge exceeds
+`ENHANCED_MAX_LONG_EDGE` pixels (default 4096) is scaled down to it, and `ENHANCED_JPEG_QUALITY`
+(default 90) sets the JPEG quality. See `docs/adr/0004-full-resolution-enhanced-image.md`.
+
 Each User may keep `MAX_PHOTOS_PER_USER` photos (default 200) and upload `MAX_UPLOADS_PER_DAY`
 photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothing and answers
 `429 {"detail": <message>, "code": "photo_limit_reached" | "daily_upload_limit_reached"}`, with
