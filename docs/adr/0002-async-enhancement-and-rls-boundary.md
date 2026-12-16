@@ -9,8 +9,21 @@ through the API (the #4 redesign chose "stay synchronous, no job queue"). For th
   U-Shape model once and runs jobs, so heavy PyTorch inference scales independently of the API
   (and the API process no longer imports PyTorch at all). If Supabase can't be read or the
   final status can't be written, the job retries with capped backoff (`MAX_TRIES` in
-  `worker.py`, about 25 minutes); an outage longer than that budget can leave a Photo stuck
-  `pending`/`processing` — an accepted limitation, with no sweeper.
+  `worker.py`, about 25 minutes). A Photo left stuck after that is recovered by the sweeper
+  below (this supersedes the earlier "accepted limitation, with no sweeper").
+- **A periodic sweep in the worker.** An arq cron job (`sweep` in `worker.py`, every
+  `SWEEP_INTERVAL_MINUTES` and at startup) covers two gaps:
+  - *Stuck Photos.* Redis is not persisted, and a job can give up without writing a status. A
+    `pending`/`processing` Photo older than `STUCK_PHOTO_AFTER_MINUTES` whose job arq no longer
+    has is re-queued rather than failed, since the usual cause is a lost job and the Original is
+    still stored. After `MAX_REQUEUES` (3) it is marked `failed`, so a Photo that keeps crashing
+    the worker cannot loop. An old Photo whose job is still queued or running is left alone. The
+    count lives in Redis (no schema change), so losing Redis resets it.
+  - *Orphaned storage.* Account erasure removes objects best-effort. The sweep deletes the
+    `<user_id>/` folders in `images` and `processedimages` only when Supabase Auth answers
+    `user_not_found`; any other error keeps them. It makes one Auth lookup per folder, so its
+    cost grows with the number of Users. It does not catch objects left behind when a single
+    Photo of a live User is deleted.
 - **Supabase is the auth and read path.** Clients sign in with Supabase directly and read their
   Photos (rows, storage objects, Realtime events) straight from it. The API only verifies the
   access token and keeps the operations that need the model or admin rights.

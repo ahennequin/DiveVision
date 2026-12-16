@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -448,3 +449,42 @@ def test_insert_leaderboard_entry_failure(mock_admin_client):
     assert (
         supabase_api.insert_leaderboard_entry("U-Shape", "UIEB", "ssim", 0.9) is False
     )
+
+
+# -- sweeping ----------------------------------------------------------------------
+
+
+def test_find_unfinished_photo_ids_filters_by_status_and_age(mock_admin_client):
+    query = mock_admin_client.table.return_value.select.return_value
+    filtered = query.in_.return_value.lt.return_value.order.return_value
+    filtered.range.return_value.execute.return_value = SimpleNamespace(
+        data=[{"id": "photo-1"}]
+    )
+    cutoff = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    assert supabase_api.find_unfinished_photo_ids(cutoff) == ["photo-1"]
+    query.in_.assert_called_once_with("status", ["pending", "processing"])
+    query.in_.return_value.lt.assert_called_once_with("created_at", cutoff.isoformat())
+
+
+def test_find_unfinished_photo_ids_returns_nothing_on_error(mock_admin_client):
+    mock_admin_client.table.side_effect = _postgrest_error()
+    assert supabase_api.find_unfinished_photo_ids(datetime.now(timezone.utc)) == []
+
+
+@pytest.mark.parametrize("data, expected", [([{"id": "photo-1"}], True), ([], False)])
+def test_fail_unfinished_photo_only_updates_unfinished_rows(
+    mock_admin_client, data, expected
+):
+    update = mock_admin_client.table.return_value.update
+    filtered = update.return_value.eq.return_value.in_
+    filtered.return_value.execute.return_value = SimpleNamespace(data=data)
+
+    assert supabase_api.fail_unfinished_photo("photo-1") is expected
+    update.assert_called_once_with({"status": "failed"})
+    filtered.assert_called_once_with("status", ["pending", "processing"])
+
+
+def test_fail_unfinished_photo_handles_error(mock_admin_client):
+    mock_admin_client.table.side_effect = _postgrest_error()
+    assert supabase_api.fail_unfinished_photo("photo-1") is False
