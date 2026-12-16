@@ -16,6 +16,14 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    # Liveness only (the slim image has no curl): a Supabase outage must not mark
+    # the api unhealthy. Dependencies are reported by GET /readyz.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks:
       - frontend-network
       - queue-network
@@ -39,6 +47,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "arq", "--check", "divevision.src.app.worker.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # The model loads before the first heartbeat.
+      start_period: 60s
     networks:
       - queue-network
       # Egress to the Supabase project

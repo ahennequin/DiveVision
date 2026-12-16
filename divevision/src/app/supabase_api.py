@@ -59,6 +59,15 @@ def get_admin_client() -> supabase.Client:
     return supabase.create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 
+async def ping() -> None:
+    """Raise unless Supabase answers its Auth health check."""
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"{SUPABASE_URL}/auth/v1/health", headers={"apikey": SUPABASE_KEY}
+        )
+    response.raise_for_status()
+
+
 def get_user_id(access_token: str) -> str | None:
     """Verify a Supabase access token with Supabase Auth and return its user id.
 

@@ -1,5 +1,6 @@
 import asyncio
 import io
+import socket
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -648,3 +649,8 @@ def test_api_does_not_import_the_model():
         "assert 'torch' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_worker_health_check_expires_quickly_and_is_per_host():
+    assert worker.WorkerSettings.health_check_interval <= 60
+    assert socket.gethostname() in worker.WorkerSettings.health_check_key
