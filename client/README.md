@@ -53,8 +53,9 @@ docker compose up --build api worker client   # client on http://localhost:8081
 The API's `CORS_ALLOWED_ORIGINS` must include the client's origin (`http://localhost:8081` by
 default).
 
-If the Supabase project confirms emails on sign-up, set its Auth **Site URL** to the client's URL
-so confirmation links land back in the web app, which then signs the User in.
+The hosted Supabase project confirms emails on sign-up. Its Auth **Site URL** must be the client's
+URL so confirmation links land back in the web app, which then signs the User in. Set it through
+`PROD_SITE_URL` (see [`docs/deploy-supabase.md`](../docs/deploy-supabase.md)), not in the dashboard.
 
 ## Checks
 
