@@ -5,11 +5,12 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import arq.worker
 import httpx
 import pytest
 import supabase
 from arq.jobs import JobStatus
-from arq.worker import Retry
+from arq.worker import Retry, Worker, check_health, get_kwargs
 from PIL import Image
 
 from divevision.src.app import enhancement, supabase_api, worker
@@ -651,6 +652,74 @@ def test_api_does_not_import_the_model():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-def test_worker_health_check_expires_quickly_and_is_per_host():
-    assert worker.WorkerSettings.health_check_interval <= 60
-    assert socket.gethostname() in worker.WorkerSettings.health_check_key
+class HealthRedis:
+    """The parts of ArqRedis that recording and checking worker health use."""
+
+    default_queue_name = "arq:queue"
+
+    def __init__(self):
+        self.now = 0.0
+        self.values = {}
+
+    async def psetex(self, key, milliseconds, value):
+        self.values[key] = (value, self.now + milliseconds / 1000)
+
+    async def get(self, key):
+        value, expires_at = self.values.get(key, (None, 0.0))
+        return value if self.now < expires_at else None
+
+    async def zcard(self, key):
+        return 0
+
+    async def close(self, close_connection_pool=False):
+        pass
+
+
+def _record_heartbeat(redis, health_check_key):
+    """Record health the way a running arq worker does on each poll."""
+
+    async def record():
+        settings = get_kwargs(worker.WorkerSettings)
+        settings["health_check_key"] = health_check_key
+        running = Worker(**settings, redis_pool=redis, handle_signals=False)
+        await running.record_health()
+
+    asyncio.run(record())
+
+
+@pytest.fixture
+def health_redis(monkeypatch):
+    redis = HealthRedis()
+
+    async def create_pool(settings):
+        return redis
+
+    monkeypatch.setattr(arq.worker, "create_pool", create_pool)
+    return redis
+
+
+def test_worker_health_check_fails_before_any_heartbeat(health_redis):
+    assert check_health(worker.WorkerSettings) == 1
+
+
+def test_worker_health_check_passes_after_this_hosts_heartbeat(health_redis):
+    _record_heartbeat(health_redis, worker.WorkerSettings.health_check_key)
+
+    assert check_health(worker.WorkerSettings) == 0
+
+
+def test_worker_health_check_fails_once_heartbeat_goes_stale(health_redis):
+    _record_heartbeat(health_redis, worker.WorkerSettings.health_check_key)
+
+    # A stopped worker must read unhealthy within a couple of compose checks (30s).
+    health_redis.now += 60
+
+    assert check_health(worker.WorkerSettings) == 1
+
+
+def test_worker_health_check_ignores_another_hosts_heartbeat(health_redis):
+    this_host = socket.gethostname()
+    other_key = worker.WorkerSettings.health_check_key.replace(this_host, "other-host")
+    _record_heartbeat(health_redis, other_key)
+
+    assert check_health(worker.WorkerSettings) == 1
