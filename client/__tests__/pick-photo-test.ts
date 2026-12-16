@@ -1,6 +1,6 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { MAX_UPLOAD_BYTES, toUpload } from '@/lib/pickPhoto';
+import { toUpload } from '@/lib/pickPhoto';
 
 const asset = (overrides: Partial<ImagePickerAsset>): ImagePickerAsset => ({
   uri: 'file:///photos/reef.jpg',
@@ -29,8 +29,12 @@ it('rejects formats the API refuses', () => {
   );
 });
 
-it('rejects photos over the upload limit', () => {
-  expect(() => toUpload(asset({ fileSize: MAX_UPLOAD_BYTES + 1 }))).toThrow(
-    'This photo is larger than 50 MB.',
+it('accepts photos up to the API upload limit of 25 MiB', () => {
+  expect(toUpload(asset({ fileSize: 25 * 1024 * 1024 })).name).toBe('reef.jpg');
+});
+
+it('rejects photos over the API upload limit of 25 MiB', () => {
+  expect(() => toUpload(asset({ fileSize: 25 * 1024 * 1024 + 1 }))).toThrow(
+    'This photo is larger than 25 MB.',
   );
 });

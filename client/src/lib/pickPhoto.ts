@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import type { UploadFile } from '@/api/client';
 
 /** The API's limits (`MAX_UPLOAD_BYTES`, `ACCEPTED_FORMATS` in main.py). */
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const ACCEPTED_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png' };
 
 export type PickedPhoto = { file: UploadFile; name: string };
@@ -19,7 +19,7 @@ export function toUpload(asset: ImagePicker.ImagePickerAsset): PickedPhoto {
   }
   const size = asset.fileSize ?? asset.file?.size;
   if (size !== undefined && size > MAX_UPLOAD_BYTES) {
-    throw new PickPhotoError('This photo is larger than 50 MB.');
+    throw new PickPhotoError('This photo is larger than 25 MB.');
   }
   const name = asset.fileName ?? `photo.${ACCEPTED_TYPES[type]}`;
   if (Platform.OS === 'web') {
