@@ -1,5 +1,7 @@
 import logging
 import os
+import uuid
+from datetime import datetime
 
 import httpx
 import storage3
@@ -114,7 +116,7 @@ def delete_images(bucket: str, paths: list[str]) -> bool:
         # Storage caps how many objects one remove request may name.
         for start in range(0, len(paths), _PAGE_SIZE):
             bucket_api.remove(paths[start : start + _PAGE_SIZE])
-    except _STORAGE_ERRORS as e:
+    except (*_STORAGE_ERRORS, httpx.HTTPError) as e:
         logger.error(e)
         return False
     else:
@@ -288,6 +290,167 @@ def delete_account(user_id: str) -> bool:
 
     _delete_photo_objects(photos)
     return True
+
+
+# -- sweeping --------------------------------------------------------------------
+
+_UNFINISHED_STATUSES = ["pending", "processing"]
+# Every bucket holding per-user `<user_id>/` folders.
+_USER_BUCKETS = (IMAGES_BUCKET, PROCESSED_IMAGES_BUCKET)
+_SWEEP_ERRORS = (*_STORAGE_ERRORS, httpx.HTTPError)
+
+
+def find_unfinished_photo_ids(created_before: datetime) -> list[str]:
+    """Ids of `pending`/`processing` photos created before `created_before`.
+
+    Returns an empty list if the query fails; the next sweep tries again.
+    """
+    client = get_admin_client()
+    ids: list[str] = []
+    try:
+        while True:
+            page = (
+                client.table("photos")
+                .select("id")
+                .in_("status", _UNFINISHED_STATUSES)
+                .lt("created_at", created_before.isoformat())
+                .order("id")
+                .range(len(ids), len(ids) + _PAGE_SIZE - 1)
+                .execute()
+            )
+            ids.extend(row["id"] for row in page.data)
+            if len(page.data) < _PAGE_SIZE:
+                return ids
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return []
+
+
+def fail_unfinished_photo(photo_id: str) -> bool:
+    """Mark a photo `failed` unless it has finished (or vanished) meanwhile."""
+    try:
+        response = (
+            get_admin_client()
+            .table("photos")
+            .update({"status": "failed"})
+            .eq("id", photo_id)
+            .in_("status", _UNFINISHED_STATUSES)
+            .execute()
+        )
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return False
+    else:
+        return bool(response.data)
+
+
+def _list_entries(bucket_api, folder: str) -> list[dict]:
+    """Every entry directly under `folder` ("" is the bucket root)."""
+    entries: list[dict] = []
+    while True:
+        page = bucket_api.list(folder, {"limit": _PAGE_SIZE, "offset": len(entries)})
+        entries.extend(page)
+        if len(page) < _PAGE_SIZE:
+            return entries
+
+
+def _list_files(bucket_api, folder: str) -> list[str]:
+    """Paths of every object under `folder`, including in subfolders."""
+    paths: list[str] = []
+    for entry in _list_entries(bucket_api, folder):
+        path = f"{folder}/{entry['name']}"
+        # Storage reports a subfolder as an entry without an object id.
+        if entry.get("id") is None:
+            paths.extend(_list_files(bucket_api, path))
+        else:
+            paths.append(path)
+    return paths
+
+
+def _user_is_gone(user_id: str) -> bool:
+    """True only if Supabase Auth confirms that no such user exists.
+
+    Any other outcome (outage, bad key, unexpected response) is False, so an
+    uncertain lookup never leads to deleting someone's photos.
+    """
+    try:
+        get_admin_client().auth.admin.get_user_by_id(user_id)
+    except supabase.AuthApiError as e:
+        if e.status == 404 and e.code == "user_not_found":
+            return True
+        logger.error("Could not look up user %s: %s", user_id, e)
+    except (supabase.AuthError, httpx.HTTPError) as e:
+        logger.error("Could not look up user %s: %s", user_id, e)
+    return False
+
+
+def _existing_user_ids() -> set[str] | None:
+    """Ids of every user in Supabase Auth, or None if they can't be listed."""
+    users_api = get_admin_client().auth.admin
+    ids: set[str] = set()
+    page = 1
+    try:
+        while True:
+            users = users_api.list_users(page=page, per_page=_PAGE_SIZE)
+            ids.update(user.id for user in users)
+            if len(users) < _PAGE_SIZE:
+                return ids
+            page += 1
+    except (supabase.AuthError, httpx.HTTPError) as e:
+        logger.error("Could not list users: %s", e)
+        return None
+
+
+def delete_orphaned_folders() -> int:
+    """Delete the storage folders of users who no longer exist.
+
+    Catches what `delete_account`'s best-effort removal left behind. Only
+    folders named like a user id are considered. Users are listed once per
+    sweep; a folder whose user is not listed is only deleted once Auth also
+    confirms that user is gone. A failure is logged and left for the next
+    sweep. Returns the number of objects deleted.
+    """
+    existing = _existing_user_ids()
+    if existing is None:
+        return 0
+    client = get_admin_client()
+    gone: dict[str, bool] = {}
+    deleted = 0
+    for bucket in _USER_BUCKETS:
+        bucket_api = client.storage.from_(bucket)
+        try:
+            folders = [
+                entry["name"]
+                for entry in _list_entries(bucket_api, "")
+                if entry.get("id") is None
+            ]
+        except _SWEEP_ERRORS as e:
+            logger.error("Could not list bucket %s: %s", bucket, e)
+            continue
+
+        for folder in folders:
+            try:
+                uuid.UUID(folder)
+            except ValueError:
+                logger.warning("Ignoring folder %s/%s: not a user id", bucket, folder)
+                continue
+            if folder in existing:
+                continue
+            if folder not in gone:
+                gone[folder] = _user_is_gone(folder)
+            if not gone[folder]:
+                continue
+            try:
+                paths = _list_files(bucket_api, folder)
+            except _SWEEP_ERRORS as e:
+                logger.error("Could not list %s/%s: %s", bucket, folder, e)
+                continue
+            if delete_images(bucket, paths):
+                logger.info(
+                    "Deleted %d orphaned objects from %s/%s", len(paths), bucket, folder
+                )
+                deleted += len(paths)
+    return deleted
 
 
 # -- leaderboard -------------------------------------------------------------------

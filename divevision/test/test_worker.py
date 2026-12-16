@@ -1,7 +1,13 @@
 import asyncio
 import io
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import httpx
 import pytest
+import supabase
+from arq.jobs import JobStatus
 from arq.worker import Retry
 from PIL import Image
 
@@ -334,6 +340,263 @@ def test_enhance_photo_job_gives_up_on_last_try(photos, monkeypatch):
 
     assert asyncio.run(worker.enhance_photo(ctx, PHOTO_ID)) == "failed"
     assert photos["statuses"] == ["failed"]
+
+
+# -- sweep ------------------------------------------------------------------------------
+
+LIVE_USER = "33333333-3333-3333-3333-333333333333"
+DELETED_USER = "44444444-4444-4444-4444-444444444444"
+OTHER_LIVE_USER = "55555555-5555-5555-5555-555555555555"
+
+
+class FakeRedis:
+    """The parts of ArqRedis the sweep uses, with job ids mapped to a status."""
+
+    def __init__(self):
+        self.jobs = {}
+        self.values = {}
+
+    async def enqueue_job(self, function, *args, _job_id):
+        assert (function, args) == ("enhance_photo", (_job_id,))
+        if _job_id in self.jobs:
+            return None
+        self.jobs[_job_id] = JobStatus.queued
+        return _job_id
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def incr(self, key):
+        self.values[key] = int(self.values.get(key, 0)) + 1
+
+    async def expire(self, key, ttl):
+        pass
+
+
+@pytest.fixture
+def redis(monkeypatch):
+    fake = FakeRedis()
+
+    class FakeJob:
+        def __init__(self, job_id, redis):
+            self.job_id = job_id
+
+        async def status(self):
+            return fake.jobs.get(self.job_id, JobStatus.not_found)
+
+    monkeypatch.setattr(worker, "Job", FakeJob)
+    return fake
+
+
+@pytest.fixture
+def stale(photos, monkeypatch):
+    """Sweepable `photos`: rows carry their age, and no folder is orphaned."""
+    photos["rows"][PHOTO_ID]["age"] = timedelta(hours=1)
+
+    def find_unfinished(created_before):
+        now = datetime.now(timezone.utc)
+        return [
+            photo_id
+            for photo_id, row in photos["rows"].items()
+            if row["status"] in ("pending", "processing")
+            and now - row["age"] < created_before
+        ]
+
+    def fail_unfinished(photo_id):
+        photos["rows"][photo_id]["status"] = "failed"
+        return True
+
+    monkeypatch.setattr(supabase_api, "find_unfinished_photo_ids", find_unfinished)
+    monkeypatch.setattr(supabase_api, "fail_unfinished_photo", fail_unfinished)
+    monkeypatch.setattr(supabase_api, "delete_orphaned_folders", lambda: 0)
+    return photos
+
+
+def _sweep(redis):
+    return asyncio.run(worker.sweep({"redis": redis}))
+
+
+@pytest.mark.parametrize("status", ["pending", "processing"])
+def test_sweep_requeues_stuck_photo_whose_job_is_lost(stale, redis, status):
+    stale["rows"][PHOTO_ID]["status"] = status
+
+    assert _sweep(redis) == {"requeued": 1, "failed": 0, "orphans_deleted": 0}
+    assert redis.jobs == {PHOTO_ID: JobStatus.queued}
+    assert stale["rows"][PHOTO_ID]["status"] == status
+
+
+@pytest.mark.parametrize("status", ["pending", "processing"])
+def test_sweep_fails_stuck_photo_after_max_requeues(stale, redis, status):
+    stale["rows"][PHOTO_ID]["status"] = status
+    for _ in range(worker.MAX_REQUEUES):
+        assert _sweep(redis)["requeued"] == 1
+        redis.jobs.clear()  # lost again
+
+    assert _sweep(redis) == {"requeued": 0, "failed": 1, "orphans_deleted": 0}
+    assert redis.jobs == {}
+    assert stale["rows"][PHOTO_ID]["status"] == "failed"
+
+
+def test_sweep_leaves_fresh_photo_alone(stale, redis):
+    stale["rows"][PHOTO_ID]["age"] = timedelta(minutes=1)
+
+    assert _sweep(redis) == {"requeued": 0, "failed": 0, "orphans_deleted": 0}
+    assert redis.jobs == {}
+    assert stale["rows"][PHOTO_ID]["status"] == "pending"
+
+
+@pytest.mark.parametrize(
+    "job_status",
+    [JobStatus.deferred, JobStatus.queued, JobStatus.in_progress, JobStatus.complete],
+)
+def test_sweep_leaves_old_photo_with_a_job_alone(stale, redis, job_status):
+    redis.jobs[PHOTO_ID] = job_status
+    redis.values[f"divevision:requeues:{PHOTO_ID}"] = worker.MAX_REQUEUES
+
+    assert _sweep(redis) == {"requeued": 0, "failed": 0, "orphans_deleted": 0}
+    assert stale["rows"][PHOTO_ID]["status"] == "pending"
+
+
+class FakeBucket:
+    def __init__(self, paths):
+        self.paths = set(paths)
+
+    def list(self, folder, options):
+        prefix = f"{folder}/" if folder else ""
+        entries = {}
+        for path in self.paths:
+            if path.startswith(prefix):
+                name, slash, _ = path[len(prefix) :].partition("/")
+                entries[name] = {"name": name, "id": None if slash else path}
+        start = options["offset"]
+        return [entries[n] for n in sorted(entries)][start : start + options["limit"]]
+
+    def remove(self, paths):
+        self.paths -= set(paths)
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    """Both buckets, holding a live and a deleted user's folders."""
+    client = MagicMock()
+    buckets = {
+        supabase_api.IMAGES_BUCKET: FakeBucket(
+            [f"{LIVE_USER}/a.jpg", f"{DELETED_USER}/b.jpg", f"{DELETED_USER}/c.jpg"]
+            + ["not-a-user/d.jpg"]
+        ),
+        supabase_api.PROCESSED_IMAGES_BUCKET: FakeBucket(
+            [f"{LIVE_USER}/a.png", f"{DELETED_USER}/thumbs/b.png"]
+        ),
+    }
+
+    users = [SimpleNamespace(id=LIVE_USER), SimpleNamespace(id=OTHER_LIVE_USER)]
+
+    def list_users(page, per_page):
+        # Supabase Auth numbers pages from 1.
+        return users[(page - 1) * per_page : page * per_page] if page >= 1 else []
+
+    def get_user_by_id(user_id):
+        if user_id == DELETED_USER:
+            raise supabase.AuthApiError("User not found", 404, "user_not_found")
+
+    client.storage.from_.side_effect = buckets.__getitem__
+    client.auth.admin.list_users.side_effect = list_users
+    client.auth.admin.get_user_by_id.side_effect = get_user_by_id
+    monkeypatch.setattr(supabase_api, "get_admin_client", lambda: client)
+    # Small pages, so listing has to paginate.
+    monkeypatch.setattr(supabase_api, "_PAGE_SIZE", 1)
+    return SimpleNamespace(client=client, buckets=buckets)
+
+
+def _all_paths(storage):
+    return set().union(*(bucket.paths for bucket in storage.buckets.values()))
+
+
+def test_sweep_removes_only_deleted_users_folders(redis, storage, monkeypatch):
+    monkeypatch.setattr(supabase_api, "find_unfinished_photo_ids", lambda before: [])
+
+    assert _sweep(redis)["orphans_deleted"] == 3
+    assert _all_paths(storage) == {
+        f"{LIVE_USER}/a.jpg",
+        f"{LIVE_USER}/a.png",
+        "not-a-user/d.jpg",
+    }
+
+
+def test_orphan_sweep_only_looks_up_users_missing_from_the_listing(storage):
+    assert supabase_api.delete_orphaned_folders() == 3
+    storage.client.auth.admin.get_user_by_id.assert_called_once_with(DELETED_USER)
+
+
+def test_orphan_sweep_keeps_unlisted_folder_unless_auth_confirms_it_is_gone(storage):
+    storage.client.auth.admin.list_users.side_effect = lambda page, per_page: []
+    storage.client.auth.admin.get_user_by_id.side_effect = None
+
+    assert supabase_api.delete_orphaned_folders() == 0
+    assert f"{LIVE_USER}/a.jpg" in _all_paths(storage)
+    assert f"{DELETED_USER}/b.jpg" in _all_paths(storage)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        supabase.AuthApiError("bad key", 401, "bad_jwt"),
+        supabase.AuthRetryableError("gateway timeout", 504),
+        httpx.ConnectError("unreachable"),
+    ],
+)
+def test_orphan_sweep_keeps_everything_when_users_cannot_be_listed(storage, error):
+    before = _all_paths(storage)
+    storage.client.auth.admin.list_users.side_effect = error
+
+    assert supabase_api.delete_orphaned_folders() == 0
+    assert _all_paths(storage) == before
+    storage.client.auth.admin.get_user_by_id.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        supabase.AuthApiError("bad key", 401, "bad_jwt"),
+        supabase.AuthApiError("no route", 404, None),
+        supabase.AuthRetryableError("gateway timeout", 504),
+        httpx.ConnectError("unreachable"),
+    ],
+)
+def test_orphan_sweep_keeps_folders_when_user_lookup_is_uncertain(storage, error):
+    before = _all_paths(storage)
+    storage.client.auth.admin.get_user_by_id.side_effect = error
+
+    assert supabase_api.delete_orphaned_folders() == 0
+    assert _all_paths(storage) == before
+
+
+def test_orphan_sweep_carries_on_when_one_bucket_cannot_be_listed(storage, monkeypatch):
+    def unreachable(folder, options):
+        raise httpx.ConnectError("unreachable")
+
+    monkeypatch.setattr(
+        storage.buckets[supabase_api.IMAGES_BUCKET], "list", unreachable
+    )
+
+    assert supabase_api.delete_orphaned_folders() == 1
+
+
+@pytest.mark.parametrize("interval, count", [(1, 60), (15, 4), (60, 1)])
+def test_sweep_minutes(interval, count):
+    assert len(worker.sweep_minutes(interval)) == count
+
+
+@pytest.mark.parametrize("interval", [0, 7, 90])
+def test_sweep_minutes_rejects_uneven_intervals(interval):
+    with pytest.raises(ValueError):
+        worker.sweep_minutes(interval)
+
+
+def test_worker_settings_register_the_sweep():
+    (job,) = worker.WorkerSettings.cron_jobs
+    assert job.coroutine is worker.sweep
+    assert job.run_at_startup
 
 
 def test_worker_settings_register_the_job():

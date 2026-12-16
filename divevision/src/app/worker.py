@@ -4,13 +4,19 @@ Run with `arq divevision.src.app.worker.WorkerSettings` (the `worker`
 service in docker-compose.yml). The model is loaded once per worker process
 on startup. Jobs use the Supabase service-role key, because a job can
 outlive the access token of the user who uploaded the photo.
+
+It also runs the periodic `sweep` job (see ADR-0002), which recovers photos
+whose Enhancement Job was lost and erases deleted users' storage folders.
 """
 
 import asyncio
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 
+from arq import cron
 from arq.connections import RedisSettings
+from arq.jobs import Job, JobStatus
 from arq.worker import Retry
 
 from divevision.src.app import supabase_api
@@ -28,6 +34,16 @@ MAX_TRIES = 10
 RETRY_BASE_DELAY = 10
 RETRY_MAX_DELAY = 300
 
+# A `pending`/`processing` photo older than this with no job left is stuck.
+STUCK_PHOTO_AFTER = timedelta(
+    minutes=int(os.environ.get("STUCK_PHOTO_AFTER_MINUTES", "30"))
+)
+SWEEP_INTERVAL_MINUTES = int(os.environ.get("SWEEP_INTERVAL_MINUTES", "15"))
+# A stuck photo is queued again this many times before it is marked `failed`.
+MAX_REQUEUES = 3
+# How long a photo's re-queue count is remembered in Redis.
+REQUEUE_COUNT_TTL = timedelta(days=7)
+
 
 def retry_delay(job_try: int) -> int:
     return min(RETRY_BASE_DELAY * 2 ** (job_try - 1), RETRY_MAX_DELAY)
@@ -43,7 +59,9 @@ def _retry_or_fail(photo_id: str, job_try: int) -> str:
         raise Retry(defer=retry_delay(job_try))
     logger.error("Giving up on photo %s after %d tries", photo_id, job_try)
     if not supabase_api.mark_photo_failed(photo_id):
-        logger.error("Could not mark photo %s failed; it stays stuck", photo_id)
+        logger.error(
+            "Could not mark photo %s failed; it stays stuck until swept", photo_id
+        )
     return "failed"
 
 
@@ -121,12 +139,78 @@ async def enhance_photo(ctx: dict, photo_id: str) -> str:
     )
 
 
+def sweep_minutes(interval: int) -> set[int]:
+    """The minutes of the hour at which to sweep every `interval` minutes."""
+    if interval < 1 or interval > 60 or 60 % interval:
+        raise ValueError(f"SWEEP_INTERVAL_MINUTES must divide 60, got {interval}")
+    return set(range(0, 60, interval))
+
+
+async def _recover_photo(redis, photo_id: str) -> str | None:
+    """Re-queue or fail one old unfinished photo, if its job is gone.
+
+    Returns "requeued", "failed", or None if nothing was done.
+    """
+    # The job id is the photo id. A queued, deferred or running job still owns
+    # the photo (a long backlog is not stuck), and a finished job's result
+    # blocks re-queueing until arq expires it.
+    if await Job(photo_id, redis).status() != JobStatus.not_found:
+        return None
+
+    count_key = f"divevision:requeues:{photo_id}"
+    if int(await redis.get(count_key) or 0) >= MAX_REQUEUES:
+        if not await asyncio.to_thread(supabase_api.fail_unfinished_photo, photo_id):
+            return None
+        logger.error(
+            "Photo %s still stuck after %d re-queues; marked failed",
+            photo_id,
+            MAX_REQUEUES,
+        )
+        return "failed"
+
+    if await redis.enqueue_job("enhance_photo", photo_id, _job_id=photo_id) is None:
+        return None
+    await redis.incr(count_key)
+    await redis.expire(count_key, REQUEUE_COUNT_TTL)
+    logger.warning("Re-queued stuck photo %s", photo_id)
+    return "requeued"
+
+
+async def sweep(ctx: dict) -> dict[str, int]:
+    """Periodic arq job: recover stuck photos, then remove orphaned folders.
+
+    Returns how many photos were re-queued and failed, and how many orphaned
+    storage objects were deleted.
+    """
+    counts = {"requeued": 0, "failed": 0}
+    cutoff = datetime.now(timezone.utc) - STUCK_PHOTO_AFTER
+    for photo_id in await asyncio.to_thread(
+        supabase_api.find_unfinished_photo_ids, cutoff
+    ):
+        outcome = await _recover_photo(ctx["redis"], photo_id)
+        if outcome:
+            counts[outcome] += 1
+    counts["orphans_deleted"] = await asyncio.to_thread(
+        supabase_api.delete_orphaned_folders
+    )
+    return counts
+
+
 async def startup(ctx: dict) -> None:
     ctx["model"] = load_model()
 
 
 class WorkerSettings:
     functions = [enhance_photo]
+    # Also at startup: a restart is when queued jobs are most likely lost.
+    cron_jobs = [
+        cron(
+            sweep,
+            minute=sweep_minutes(SWEEP_INTERVAL_MINUTES),
+            run_at_startup=True,
+            timeout=timedelta(minutes=SWEEP_INTERVAL_MINUTES),
+        )
+    ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(REDIS_URL)
     # One CPU-bound inference at a time per process; scale by adding workers.
