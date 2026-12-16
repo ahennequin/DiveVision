@@ -6,10 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from arq.constants import result_key_prefix
 from PIL import Image
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from divevision.src.app import main, supabase_api
+from divevision.src.app.job_keys import requeue_count_key
 from divevision.src.app.main import app
 
 client = TestClient(app)
@@ -28,12 +30,20 @@ LEADERBOARD_ENTRY = {
 class FakeQueue:
     def __init__(self, error: Exception | None = None):
         self.jobs = []
+        self.keys = set()
         self.error = error
 
     async def enqueue_job(self, function, *args, _job_id=None):
         if self.error is not None:
             raise self.error
+        # Like arq: a kept result blocks another job under the same id.
+        if result_key_prefix + str(_job_id) in self.keys:
+            return None
         self.jobs.append((function, args, _job_id))
+        return object()
+
+    async def delete(self, *keys):
+        self.keys.difference_update(keys)
 
 
 @pytest.fixture
@@ -273,6 +283,135 @@ def test_upload_returns_503_when_queue_unreachable(signed_in, storage, monkeypat
 
     assert response.status_code == 503
     assert storage["uploads"] == []
+
+
+# -- POST /photos/{id}/retry/ ------------------------------------------------------
+
+
+@pytest.fixture
+def photo_row(monkeypatch):
+    """One `failed` photo owned by USER_ID, behind fake row reads and writes."""
+    row = {"id": PHOTO_ID, "user_id": USER_ID, "status": "failed"}
+
+    def get_photo(photo_id, user_id):
+        owned = (photo_id, user_id) == (row["id"], row["user_id"])
+        return dict(row) if owned else None
+
+    def requeue_failed_photo(photo_id, user_id):
+        if get_photo(photo_id, user_id) is None or row["status"] != "failed":
+            return False
+        row["status"] = "pending"
+        return True
+
+    def mark_photo_failed(photo_id):
+        row["status"] = "failed"
+        return True
+
+    monkeypatch.setattr(supabase_api, "get_photo", get_photo)
+    monkeypatch.setattr(supabase_api, "requeue_failed_photo", requeue_failed_photo)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", mark_photo_failed)
+    return row
+
+
+def _retry(photo_id=PHOTO_ID, headers=AUTH_HEADERS):
+    return client.post(f"/photos/{photo_id}/retry/", headers=headers)
+
+
+def test_retry_resets_failed_photo_and_enqueues(signed_in, queue, photo_row):
+    # What the failed attempt left in Redis.
+    queue.keys = {result_key_prefix + PHOTO_ID, requeue_count_key(PHOTO_ID)}
+
+    response = _retry()
+
+    assert response.status_code == 202
+    assert response.json() == {"id": PHOTO_ID, "status": "pending"}
+    assert photo_row["status"] == "pending"
+    assert queue.jobs == [("enhance_photo", (PHOTO_ID,), PHOTO_ID)]
+    assert queue.keys == set()
+
+
+def test_retry_does_not_count_against_the_upload_quota(
+    signed_in, queue, photo_row, monkeypatch
+):
+    monkeypatch.setattr(
+        supabase_api,
+        "reserve_photo",
+        lambda *a: pytest.fail("a retry must not reserve an upload"),
+    )
+    assert _retry().status_code == 202
+
+
+@pytest.mark.parametrize("status", ["pending", "processing", "completed"])
+def test_retry_of_a_photo_that_has_not_failed_is_409(
+    signed_in, queue, photo_row, status
+):
+    photo_row["status"] = status
+    queue.keys = {requeue_count_key(PHOTO_ID)}
+
+    response = _retry()
+
+    assert response.status_code == 409
+    assert photo_row["status"] == status
+    assert queue.jobs == []
+    assert queue.keys == {requeue_count_key(PHOTO_ID)}
+
+
+@pytest.mark.parametrize(
+    "owner, photo_id",
+    [(USER_ID, "33333333-3333-3333-3333-333333333333"), ("someone-else", PHOTO_ID)],
+)
+def test_retry_of_a_missing_or_foreign_photo_is_404(
+    signed_in, queue, photo_row, owner, photo_id
+):
+    photo_row["user_id"] = owner
+
+    response = _retry(photo_id)
+
+    assert response.status_code == 404
+    assert photo_row["status"] == "failed"
+    assert queue.jobs == []
+
+
+def test_retry_requires_auth(signed_in, queue, photo_row):
+    assert _retry(headers={}).status_code == 401
+    assert queue.jobs == []
+
+
+@pytest.mark.parametrize("reset, status_code", [(False, 409), (None, 502)])
+def test_retry_enqueues_nothing_when_status_is_not_reset(
+    signed_in, queue, photo_row, monkeypatch, reset, status_code
+):
+    # False: another request got there first. None: the write failed.
+    monkeypatch.setattr(supabase_api, "requeue_failed_photo", lambda *a: reset)
+    assert _retry().status_code == status_code
+    assert queue.jobs == []
+
+
+def test_retry_leaves_photo_failed_when_queue_rejects_job(signed_in, photo_row):
+    failing_queue = FakeQueue(error=RedisConnectionError("redis down"))
+    app.dependency_overrides[main.get_queue] = lambda: failing_queue
+    try:
+        response = _retry()
+    finally:
+        app.dependency_overrides.pop(main.get_queue, None)
+
+    assert response.status_code == 503
+    assert photo_row["status"] == "failed"
+
+
+def test_retry_changes_nothing_when_queue_is_down(signed_in, queue, photo_row):
+    queue.delete = AsyncMock(side_effect=RedisConnectionError("redis down"))
+    assert _retry().status_code == 503
+    assert photo_row["status"] == "failed"
+    assert queue.jobs == []
+
+
+def test_retry_is_409_while_the_failed_job_is_still_finishing(
+    signed_in, queue, photo_row, monkeypatch
+):
+    monkeypatch.setattr(queue, "enqueue_job", AsyncMock(return_value=None))
+    assert _retry().status_code == 409
+    assert photo_row["status"] == "failed"
 
 
 # -- DELETE /photos/{id}/ and /account/ -----------------------------------------------

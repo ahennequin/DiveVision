@@ -533,6 +533,28 @@ def test_fail_unfinished_photo_handles_error(mock_admin_client):
     assert supabase_api.fail_unfinished_photo("photo-1") is False
 
 
+@pytest.mark.parametrize("data, expected", [([{"id": "photo-1"}], True), ([], False)])
+def test_requeue_failed_photo_only_updates_the_owners_failed_row(
+    mock_admin_client, data, expected
+):
+    update = mock_admin_client.table.return_value.update
+    by_id = update.return_value.eq
+    by_owner = by_id.return_value.eq
+    by_status = by_owner.return_value.eq
+    by_status.return_value.execute.return_value = SimpleNamespace(data=data)
+
+    assert supabase_api.requeue_failed_photo("photo-1", "user-1") is expected
+    update.assert_called_once_with({"status": "pending"})
+    by_id.assert_called_once_with("id", "photo-1")
+    by_owner.assert_called_once_with("user_id", "user-1")
+    by_status.assert_called_once_with("status", "failed")
+
+
+def test_requeue_failed_photo_handles_error(mock_admin_client):
+    mock_admin_client.table.side_effect = _postgrest_error()
+    assert supabase_api.requeue_failed_photo("photo-1", "user-1") is None
+
+
 # -- ping --------------------------------------------------------------------------
 
 

@@ -24,7 +24,8 @@ has two current strands of work:
   and Redis. Clients sign in with Supabase directly and read their own photos from it (rows,
   storage objects, Realtime status updates — owner-only via RLS); the API verifies their
   Supabase access token and exposes only `POST /photos/` (store the original, queue its
-  U-Shape Transformer enhancement, return the photo id at once), `DELETE /photos/{id}/`,
+  U-Shape Transformer enhancement, return the photo id at once), `POST /photos/{id}/retry/`
+  (queue a `failed` photo again), `DELETE /photos/{id}/`,
   `DELETE /account/` (full GDPR account erasure), and a shared-secret-gated
   `POST /leaderboard/` used by the benchmark pipeline to record scores. See
   `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
@@ -137,7 +138,8 @@ Each User may keep `MAX_PHOTOS_PER_USER` photos (default 200) and upload `MAX_UP
 photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothing and answers
 `429 {"detail": <message>, "code": "photo_limit_reached" | "daily_upload_limit_reached"}`, with
 `Retry-After` for the daily limit. Deleting a photo frees room under the cap but does not give
-a daily upload back. See `docs/adr/0003-per-user-upload-quota.md`.
+a daily upload back, and retrying a `failed` photo (`POST /photos/{id}/retry/`, `409` for any
+other status) does not count as one. See `docs/adr/0003-per-user-upload-quota.md`.
 
 ### Deployment notes
 
