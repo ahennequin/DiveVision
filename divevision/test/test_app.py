@@ -73,17 +73,18 @@ def storage(monkeypatch):
     )
     monkeypatch.setattr(
         supabase_api,
-        "create_photo",
-        lambda photo_id, user_id, original_path, model_name: calls["created"].append(
-            (photo_id, user_id, original_path, model_name)
-        )
-        or True,
+        "reserve_photo",
+        lambda photo_id, user_id, original_path, model_name, *limits: calls[
+            "created"
+        ].append((photo_id, user_id, original_path, model_name))
+        or "reserved",
     )
     monkeypatch.setattr(
         supabase_api,
-        "delete_photo_row",
+        "release_photo",
         lambda photo_id: calls["deleted_rows"].append(photo_id) or True,
     )
+    monkeypatch.setattr(supabase_api, "photo_is_gone", lambda photo_id: False)
     return calls
 
 
@@ -179,25 +180,71 @@ def test_upload_rejects_too_large(signed_in, queue, storage, monkeypatch):
     assert storage["uploads"] == []
 
 
-def test_upload_fails_when_original_cannot_be_stored(
+def test_upload_releases_reservation_when_original_cannot_be_stored(
     signed_in, queue, storage, monkeypatch
 ):
     monkeypatch.setattr(supabase_api, "upload_image", lambda *a, **kw: False)
     response = _upload(_image_bytes())
     assert response.status_code == 502
-    assert storage["created"] == []
+    [(photo_id, _, original_path, _)] = storage["created"]
+    assert storage["deleted_rows"] == [photo_id]
+    assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
     assert queue.jobs == []
 
 
-def test_upload_removes_original_when_row_cannot_be_recorded(
+def test_upload_stores_nothing_when_row_cannot_be_recorded(
     signed_in, queue, storage, monkeypatch
 ):
-    monkeypatch.setattr(supabase_api, "create_photo", lambda *a: False)
+    monkeypatch.setattr(supabase_api, "reserve_photo", lambda *a: None)
     response = _upload(_image_bytes())
     assert response.status_code == 502
-    [(bucket, [path])] = storage["deleted_images"]
-    assert bucket == supabase_api.IMAGES_BUCKET
-    assert path.startswith(f"{USER_ID}/")
+    assert storage["uploads"] == []
+    assert queue.jobs == []
+
+
+def test_upload_removes_original_when_photo_is_deleted_mid_upload(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "photo_is_gone", lambda photo_id: True)
+    response = _upload(_image_bytes())
+    assert response.status_code == 202
+    assert response.json()["status"] == "pending"
+    [(_, _, original_path, _)] = storage["created"]
+    assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
+    assert queue.jobs == []
+
+
+def test_quota_defaults():
+    assert (main.MAX_PHOTOS_PER_USER, main.MAX_UPLOADS_PER_DAY) == (200, 30)
+
+
+@pytest.mark.parametrize(
+    "code, message, has_retry_after",
+    [
+        ("photo_limit_reached", "limit of 7 photos", False),
+        ("daily_upload_limit_reached", "limit of 3 uploads per day", True),
+    ],
+)
+def test_upload_over_quota_is_429_and_stores_nothing(
+    signed_in, queue, storage, monkeypatch, code, message, has_retry_after
+):
+    limits = []
+    monkeypatch.setattr(main, "MAX_PHOTOS_PER_USER", 7)
+    monkeypatch.setattr(main, "MAX_UPLOADS_PER_DAY", 3)
+    monkeypatch.setattr(
+        supabase_api, "reserve_photo", lambda *a: limits.extend(a[4:]) or code
+    )
+
+    response = _upload(_image_bytes())
+
+    assert response.status_code == 429
+    assert response.json()["code"] == code
+    assert message in response.json()["detail"]
+    assert ("retry-after" in response.headers) == has_retry_after
+    if has_retry_after:
+        assert 0 < int(response.headers["retry-after"]) <= 24 * 60 * 60
+    assert limits == [7, 3]
+    assert storage["uploads"] == []
     assert queue.jobs == []
 
 
@@ -296,7 +343,7 @@ def test_delete_account_requires_auth(signed_in):
             202,
         ),
         (
-            "create_photo",
+            "reserve_photo",
             {
                 "method": "POST",
                 "url": "/photos/",
@@ -335,7 +382,7 @@ def test_slow_supabase_call_does_not_block_other_requests(
         started.set()
         # Times out only if the second request can't run while this one waits.
         released_in_time.append(release.wait(timeout=5))
-        return True
+        return "reserved" if slow_call == "reserve_photo" else True
 
     monkeypatch.setattr(supabase_api, slow_call, slow)
 

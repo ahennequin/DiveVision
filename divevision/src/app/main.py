@@ -1,11 +1,13 @@
 import asyncio
 import io
 import logging
+import math
 import os
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime, time, timedelta, timezone
 from typing import Annotated, Literal
 
 from arq import ArqRedis, create_pool
@@ -13,6 +15,7 @@ from arq.connections import RedisSettings
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict
@@ -36,6 +39,9 @@ CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors_origins.split(",") if o.strip()
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Formats the buckets accept (`allowed_mime_types`), keyed by PIL format.
 ACCEPTED_FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
+# Per-User quota: photos stored at once, and uploads per UTC day.
+MAX_PHOTOS_PER_USER = int(os.environ.get("MAX_PHOTOS_PER_USER", "200"))
+MAX_UPLOADS_PER_DAY = int(os.environ.get("MAX_UPLOADS_PER_DAY", "30"))
 # How long `/readyz` waits for each dependency.
 READINESS_TIMEOUT_SECONDS = 2.0
 
@@ -67,6 +73,33 @@ class ErrorDetail(BaseModel):
     """Body of every error response (FastAPI's `HTTPException` shape)."""
 
     detail: str
+
+
+class QuotaError(ErrorDetail):
+    """Body of a 429: `code` says which limit was hit."""
+
+    code: Literal["photo_limit_reached", "daily_upload_limit_reached"]
+
+
+def _quota_exceeded(code: str) -> JSONResponse:
+    headers = {}
+    if code == "photo_limit_reached":
+        detail = (
+            f"You have reached the limit of {MAX_PHOTOS_PER_USER} photos. "
+            "Delete some to upload more."
+        )
+    else:
+        detail = (
+            f"You have reached the limit of {MAX_UPLOADS_PER_DAY} uploads per day. "
+            "Try again after midnight UTC."
+        )
+        now = datetime.now(timezone.utc)
+        midnight = datetime.combine(
+            now.date() + timedelta(days=1), time.min, timezone.utc
+        )
+        headers["Retry-After"] = str(math.ceil((midnight - now).total_seconds()))
+    error = QuotaError(detail=detail, code=code)
+    return JSONResponse(error.model_dump(), status_code=429, headers=headers)
 
 
 def _errors(*status_codes: int) -> dict[int | str, dict]:
@@ -178,18 +211,20 @@ def _sniff_image(contents: bytes) -> tuple[str, str]:
     "/photos/",
     status_code=202,
     response_model=PhotoCreated,
-    responses=_errors(400, 401, 413, 502, 503),
+    responses={**_errors(400, 401, 413, 502, 503), 429: {"model": QuotaError}},
 )
 async def upload_photo(
     user_id: Annotated[str, Depends(current_user_id)],
     queue: Annotated[ArqRedis, Depends(get_queue)],
     file: UploadFile = File(...),
 ):
-    """Store the original photo, record it as `pending`, and queue its enhancement.
+    """Record the photo as `pending`, store the original, and queue its enhancement.
 
     Returns immediately; the worker later sets the row's status to
     `completed` (with `processed_path`) or `failed`. Clients follow progress
     by reading their `photos` row from Supabase (or via Realtime).
+
+    A User over their quota gets a 429 and nothing is stored.
     """
     contents = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(contents) > MAX_UPLOAD_BYTES:
@@ -201,6 +236,20 @@ async def upload_photo(
 
     # `supabase_api` is synchronous, so its calls run in the threadpool to keep
     # a slow one from stalling the event loop.
+    reservation = await run_in_threadpool(
+        supabase_api.reserve_photo,
+        photo_id,
+        user_id,
+        original_path,
+        MODEL_NAME,
+        MAX_PHOTOS_PER_USER,
+        MAX_UPLOADS_PER_DAY,
+    )
+    if reservation is None:
+        raise HTTPException(status_code=502, detail="Could not record the photo")
+    if reservation != "reserved":
+        return _quota_exceeded(reservation)
+
     if not await run_in_threadpool(
         supabase_api.upload_image,
         contents,
@@ -208,22 +257,26 @@ async def upload_photo(
         original_path,
         content_type,
     ):
-        raise HTTPException(status_code=502, detail="Could not store the photo")
-
-    if not await run_in_threadpool(
-        supabase_api.create_photo, photo_id, user_id, original_path, MODEL_NAME
-    ):
+        await run_in_threadpool(supabase_api.release_photo, photo_id)
         await run_in_threadpool(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )
-        raise HTTPException(status_code=502, detail="Could not record the photo")
+        raise HTTPException(status_code=502, detail="Could not store the photo")
+
+    # The row is visible before the object exists, so the photo or account can
+    # be deleted mid-upload: don't leave the Original behind if so.
+    if await run_in_threadpool(supabase_api.photo_is_gone, photo_id):
+        await run_in_threadpool(
+            supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
+        )
+        return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
     try:
         # The photo id doubles as the job id, so a job is never queued twice.
         await queue.enqueue_job("enhance_photo", photo_id, _job_id=photo_id)
     except (RedisError, OSError):
         logger.exception("Could not enqueue enhancement for photo %s", photo_id)
-        await run_in_threadpool(supabase_api.delete_photo_row, photo_id)
+        await run_in_threadpool(supabase_api.release_photo, photo_id)
         await run_in_threadpool(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )

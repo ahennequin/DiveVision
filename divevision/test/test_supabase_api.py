@@ -132,34 +132,76 @@ def test_delete_images_storage_error(mock_admin_client):
     assert supabase_api.delete_images("images", ["a"]) is False
 
 
+def test_upload_image_timeout(mock_admin_client):
+    upload = mock_admin_client.storage.from_.return_value.upload
+    upload.side_effect = httpx.ReadTimeout("slow")
+    assert (
+        supabase_api.upload_image(
+            b"bytes", supabase_api.IMAGES_BUCKET, "user-123/a.png", "image/png"
+        )
+        is False
+    )
+
+
 # -- photos table ------------------------------------------------------------------
 
 
-def test_create_photo(mock_admin_client):
-    assert (
-        supabase_api.create_photo("photo-1", "user-123", "user-123/a.png", "U-Shape")
-        is True
+def test_reserve_photo(mock_admin_client):
+    mock_admin_client.rpc.return_value.execute.return_value = SimpleNamespace(
+        data="reserved"
     )
-    mock_admin_client.table.assert_called_with("photos")
-    mock_admin_client.table.return_value.insert.assert_called_once_with(
+    assert (
+        supabase_api.reserve_photo(
+            "photo-1", "user-123", "user-123/a.png", "U-Shape", 200, 30
+        )
+        == "reserved"
+    )
+    mock_admin_client.rpc.assert_called_once_with(
+        "reserve_photo",
         {
-            "id": "photo-1",
-            "user_id": "user-123",
-            "original_path": "user-123/a.png",
-            "model_name": "U-Shape",
-            "status": "pending",
-        }
+            "p_photo_id": "photo-1",
+            "p_user_id": "user-123",
+            "p_original_path": "user-123/a.png",
+            "p_model_name": "U-Shape",
+            "p_max_photos": 200,
+            "p_max_uploads_per_day": 30,
+        },
     )
 
 
-def test_create_photo_failure(mock_admin_client):
-    mock_admin_client.table.return_value.insert.return_value.execute.side_effect = (
-        _postgrest_error()
-    )
+def test_reserve_photo_failure(mock_admin_client):
+    mock_admin_client.rpc.return_value.execute.side_effect = _postgrest_error()
     assert (
-        supabase_api.create_photo("photo-1", "user-123", "user-123/a.png", "U-Shape")
-        is False
+        supabase_api.reserve_photo(
+            "photo-1", "user-123", "user-123/a.png", "U-Shape", 200, 30
+        )
+        is None
     )
+
+
+def test_release_photo(mock_admin_client):
+    assert supabase_api.release_photo("photo-1") is True
+    mock_admin_client.rpc.assert_called_once_with(
+        "release_photo", {"p_photo_id": "photo-1"}
+    )
+
+
+def test_release_photo_failure(mock_admin_client):
+    mock_admin_client.rpc.return_value.execute.side_effect = httpx.ConnectError("x")
+    assert supabase_api.release_photo("photo-1") is False
+
+
+@pytest.mark.parametrize(
+    "lookup, gone",
+    [
+        (lambda photo_id: None, True),
+        (lambda photo_id: {"id": photo_id}, False),
+        (MagicMock(side_effect=supabase_api.PhotoLookupError("photo-1")), False),
+    ],
+)
+def test_photo_is_gone_only_when_confirmed(monkeypatch, lookup, gone):
+    monkeypatch.setattr(supabase_api, "find_photo", lookup)
+    assert supabase_api.photo_is_gone("photo-1") is gone
 
 
 def test_get_photo_scoped_to_owner(mock_admin_client):

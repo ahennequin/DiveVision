@@ -55,11 +55,13 @@ export interface paths {
         put?: never;
         /**
          * Upload Photo
-         * @description Store the original photo, record it as `pending`, and queue its enhancement.
+         * @description Record the photo as `pending`, store the original, and queue its enhancement.
          *
          *     Returns immediately; the worker later sets the row's status to
          *     `completed` (with `processed_path`) or `failed`. Clients follow progress
          *     by reading their `photos` row from Supabase (or via Realtime).
+         *
+         *     A User over their quota gets a 429 and nothing is stored.
          */
         post: operations["upload_photo_photos__post"];
         delete?: never;
@@ -182,6 +184,19 @@ export interface components {
              * @constant
              */
             status: "pending";
+        };
+        /**
+         * QuotaError
+         * @description Body of a 429: `code` says which limit was hit.
+         */
+        QuotaError: {
+            /** Detail */
+            detail: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "photo_limit_reached" | "daily_upload_limit_reached";
         };
         /** ValidationError */
         ValidationError: {
@@ -306,6 +321,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaError"];
                 };
             };
             /** @description Bad Gateway */
