@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -488,3 +489,32 @@ def test_fail_unfinished_photo_only_updates_unfinished_rows(
 def test_fail_unfinished_photo_handles_error(mock_admin_client):
     mock_admin_client.table.side_effect = _postgrest_error()
     assert supabase_api.fail_unfinished_photo("photo-1") is False
+
+
+# -- ping --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_ping_checks_auth_health(monkeypatch, status):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(status)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda: real_client(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr(supabase_api, "SUPABASE_URL", "http://supabase.test")
+    monkeypatch.setattr(supabase_api, "SUPABASE_KEY", "anon-key")
+
+    if status == 200:
+        asyncio.run(supabase_api.ping())
+    else:
+        with pytest.raises(httpx.HTTPStatusError):
+            asyncio.run(supabase_api.ping())
+    assert str(requests[0].url) == "http://supabase.test/auth/v1/health"
+    assert requests[0].headers["apikey"] == "anon-key"

@@ -1,8 +1,10 @@
+import asyncio
 import io
 import logging
 import os
 import secrets
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -14,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from divevision.src.app import supabase_api
@@ -33,6 +36,8 @@ CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors_origins.split(",") if o.strip()
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Formats the buckets accept (`allowed_mime_types`), keyed by PIL format.
 ACCEPTED_FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
+# How long `/readyz` waits for each dependency.
+READINESS_TIMEOUT_SECONDS = 2.0
 
 
 @asynccontextmanager
@@ -67,6 +72,10 @@ class ErrorDetail(BaseModel):
 def _errors(*status_codes: int) -> dict[int | str, dict]:
     """Declare error responses so the generated client types them."""
     return {code: {"model": ErrorDetail} for code in status_codes}
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"
 
 
 class LeaderboardEntry(BaseModel):
@@ -106,6 +115,43 @@ async def get_queue() -> ArqRedis:
             raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
         app.state.queue = queue
     return queue
+
+
+async def _ping_redis() -> None:
+    # A client of its own: `get_queue`'s pool retries for seconds while Redis
+    # is down, and a readiness probe must answer quickly.
+    async with Redis.from_url(REDIS_URL) as redis:
+        await redis.ping()
+
+
+async def _is_reachable(name: str, ping: Callable[[], Awaitable[None]]) -> bool:
+    try:
+        async with asyncio.timeout(READINESS_TIMEOUT_SECONDS):
+            await ping()
+    except Exception:
+        # The reason (which may name hosts) goes to the log, never the response.
+        logger.warning("Readiness check failed: %s", name, exc_info=True)
+        return False
+    return True
+
+
+@app.get("/healthz", response_model=Health)
+async def healthz():
+    """Liveness: the process is serving requests. Checks no dependency."""
+    return Health()
+
+
+@app.get("/readyz", response_model=Health, responses=_errors(503))
+async def readyz():
+    """Readiness: Redis and Supabase are reachable. 503 names what is not."""
+    checks = {"redis": _ping_redis, "supabase": supabase_api.ping}
+    reachable = await asyncio.gather(
+        *(_is_reachable(name, ping) for name, ping in checks.items())
+    )
+    failed = [name for name, ok in zip(checks, reachable) if not ok]
+    if failed:
+        raise HTTPException(status_code=503, detail=f"Unavailable: {', '.join(failed)}")
+    return Health()
 
 
 def _sniff_image(contents: bytes) -> tuple[str, str]:

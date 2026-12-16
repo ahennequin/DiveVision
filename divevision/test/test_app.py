@@ -1,6 +1,7 @@
 import asyncio
 import io
 import threading
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -443,3 +444,80 @@ def test_openapi_snapshot_is_current():
     assert (
         committed == export_openapi.render_schema()
     ), "client/openapi.json is stale: run `npm run api:update` in client/"
+
+
+# -- health and readiness ----------------------------------------------------------
+
+
+@pytest.fixture
+def dependencies(monkeypatch):
+    """Fake Redis and Supabase pings; set a name to an exception to break it."""
+    errors: dict[str, Exception | None] = {"redis": None, "supabase": None}
+
+    def fake_ping(name):
+        async def ping():
+            if errors[name] is not None:
+                raise errors[name]
+
+        return ping
+
+    monkeypatch.setattr(main, "_ping_redis", fake_ping("redis"))
+    monkeypatch.setattr(supabase_api, "ping", fake_ping("supabase"))
+    return errors
+
+
+def test_healthz_needs_no_dependency_or_auth(dependencies):
+    dependencies["redis"] = RedisConnectionError("down")
+    dependencies["supabase"] = OSError("down")
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_readyz_is_ok_when_dependencies_answer(dependencies):
+    response = client.get("/readyz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize(
+    ("broken", "detail"),
+    [
+        (["redis"], "Unavailable: redis"),
+        (["supabase"], "Unavailable: supabase"),
+        (["redis", "supabase"], "Unavailable: redis, supabase"),
+    ],
+)
+def test_readyz_names_only_what_failed(dependencies, broken, detail):
+    for name in broken:
+        dependencies[name] = OSError("cannot reach secret-host.internal")
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json() == {"detail": detail}
+
+
+def test_readyz_times_out_a_hanging_dependency(dependencies, monkeypatch):
+    async def hang():
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(main, "READINESS_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(supabase_api, "ping", hang)
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Unavailable: supabase"}
+
+
+@pytest.mark.parametrize("error", [None, RedisConnectionError("down")])
+def test_ping_redis_pings_and_closes_its_client(monkeypatch, error):
+    redis = MagicMock()
+    redis.__aenter__.return_value = redis
+    redis.ping = AsyncMock(side_effect=error)
+    monkeypatch.setattr(main.Redis, "from_url", lambda url: redis)
+
+    if error is None:
+        asyncio.run(main._ping_redis())
+    else:
+        with pytest.raises(RedisConnectionError):
+            asyncio.run(main._ping_redis())
+    redis.ping.assert_awaited_once()
+    redis.__aexit__.assert_awaited_once()

@@ -12,6 +12,7 @@ whose Enhancement Job was lost and erases deleted users' storage folders.
 import asyncio
 import logging
 import os
+import socket
 from datetime import datetime, timedelta, timezone
 
 from arq import cron
@@ -217,3 +218,8 @@ class WorkerSettings:
     max_jobs = 1
     job_timeout = 300
     max_tries = MAX_TRIES
+    # `arq --check` (the compose health check) looks for this key, which expires
+    # soon after the worker stops refreshing it. Named per host, so that one live
+    # worker does not vouch for another.
+    health_check_interval = 30
+    health_check_key = f"divevision:health:{socket.gethostname()}"

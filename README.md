@@ -107,7 +107,12 @@ poetry run fastapi dev divevision/src/app/main.py
 poetry run arq divevision.src.app.worker.WorkerSettings
 ```
 
-All endpoints except `/leaderboard/` need `Authorization: Bearer <Supabase access token>`.
+`GET /healthz` answers `200` whenever the API process is up. `GET /readyz` also checks that
+Redis and Supabase answer, and returns `503` naming what did not. The worker refreshes a
+heartbeat in Redis that `arq --check divevision.src.app.worker.WorkerSettings` looks for;
+Docker Compose health-checks both services.
+
+All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorization: Bearer <Supabase access token>`.
 `POST /photos/` (multipart `file`, JPEG or PNG) answers `202 {"id": ..., "status": "pending"}`;
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket) or `failed`.
