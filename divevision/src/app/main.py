@@ -258,6 +258,9 @@ async def upload_photo(
         content_type,
     ):
         await run_in_threadpool(supabase_api.release_photo, photo_id)
+        await run_in_threadpool(
+            supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
+        )
         raise HTTPException(status_code=502, detail="Could not store the photo")
 
     # The row is visible before the object exists, so the photo or account can
@@ -266,6 +269,7 @@ async def upload_photo(
         await run_in_threadpool(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )
+        return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
     try:
         # The photo id doubles as the job id, so a job is never queued twice.

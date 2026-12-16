@@ -186,8 +186,9 @@ def test_upload_releases_reservation_when_original_cannot_be_stored(
     monkeypatch.setattr(supabase_api, "upload_image", lambda *a, **kw: False)
     response = _upload(_image_bytes())
     assert response.status_code == 502
-    [(photo_id, *_)] = storage["created"]
+    [(photo_id, _, original_path, _)] = storage["created"]
     assert storage["deleted_rows"] == [photo_id]
+    assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
     assert queue.jobs == []
 
 
@@ -205,9 +206,12 @@ def test_upload_removes_original_when_photo_is_deleted_mid_upload(
     signed_in, queue, storage, monkeypatch
 ):
     monkeypatch.setattr(supabase_api, "photo_is_gone", lambda photo_id: True)
-    assert _upload(_image_bytes()).status_code == 202
+    response = _upload(_image_bytes())
+    assert response.status_code == 202
+    assert response.json()["status"] == "pending"
     [(_, _, original_path, _)] = storage["created"]
     assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
+    assert queue.jobs == []
 
 
 def test_quota_defaults():
