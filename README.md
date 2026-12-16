@@ -117,6 +117,12 @@ All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorizati
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket) or `failed`.
 
+Each User may keep `MAX_PHOTOS_PER_USER` photos (default 200) and upload `MAX_UPLOADS_PER_DAY`
+photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothing and answers
+`429 {"detail": <message>, "code": "photo_limit_reached" | "daily_upload_limit_reached"}`, with
+`Retry-After` for the daily limit. Deleting a photo frees room under the cap but does not give
+a daily upload back. See `docs/adr/0003-per-user-upload-quota.md`.
+
 ### Deployment notes
 
 - The reverse proxy in front of the API **must enforce a request body limit**. The API rejects

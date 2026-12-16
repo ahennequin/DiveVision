@@ -56,7 +56,7 @@
     "/photos/": {
       "post": {
         "summary": "Upload Photo",
-        "description": "Store the original photo, record it as `pending`, and queue its enhancement.\n\nReturns immediately; the worker later sets the row's status to\n`completed` (with `processed_path`) or `failed`. Clients follow progress\nby reading their `photos` row from Supabase (or via Realtime).",
+        "description": "Record the photo as `pending`, store the original, and queue its enhancement.\n\nReturns immediately; the worker later sets the row's status to\n`completed` (with `processed_path`) or `failed`. Clients follow progress\nby reading their `photos` row from Supabase (or via Realtime).\n\nA User over their quota gets a 429 and nothing is stored.",
         "operationId": "upload_photo_photos__post",
         "requestBody": {
           "content": {
@@ -125,6 +125,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaError"
                 }
               }
             }
@@ -393,6 +403,29 @@
           "status"
         ],
         "title": "PhotoCreated"
+      },
+      "QuotaError": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "photo_limit_reached",
+              "daily_upload_limit_reached"
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "QuotaError",
+        "description": "Body of a 429: `code` says which limit was hit."
       },
       "ValidationError": {
         "properties": {

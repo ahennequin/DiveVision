@@ -104,7 +104,7 @@ def upload_image(
                 "upsert": "true" if upsert else "false",
             },
         )
-    except _STORAGE_ERRORS as e:
+    except (*_STORAGE_ERRORS, httpx.HTTPError) as e:
         logger.error(e)
         return False
     else:
@@ -148,23 +148,46 @@ def _delete_photo_objects(photos: list[dict]) -> None:
 # -- photos table ----------------------------------------------------------------
 
 
-def create_photo(
+def reserve_photo(
     photo_id: str,
     user_id: str,
     original_path: str,
     model_name: str,
-) -> bool:
-    """Insert a `pending` photos row for `user_id`."""
+    max_photos: int,
+    max_uploads_per_day: int,
+) -> str | None:
+    """Insert a `pending` photos row for `user_id` if their quota allows it.
+
+    Returns "reserved", the limit that refused it ("photo_limit_reached" or
+    "daily_upload_limit_reached"), or None if the call failed. The database
+    checks and inserts atomically (supabase/migrations/).
+    """
     try:
-        get_admin_client().table("photos").insert(
-            {
-                "id": photo_id,
-                "user_id": user_id,
-                "original_path": original_path,
-                "model_name": model_name,
-                "status": "pending",
-            }
-        ).execute()
+        response = (
+            get_admin_client()
+            .rpc(
+                "reserve_photo",
+                {
+                    "p_photo_id": photo_id,
+                    "p_user_id": user_id,
+                    "p_original_path": original_path,
+                    "p_model_name": model_name,
+                    "p_max_photos": max_photos,
+                    "p_max_uploads_per_day": max_uploads_per_day,
+                },
+            )
+            .execute()
+        )
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return None
+    return response.data
+
+
+def release_photo(photo_id: str) -> bool:
+    """Drop a reserved row and give its daily upload back."""
+    try:
+        get_admin_client().rpc("release_photo", {"p_photo_id": photo_id}).execute()
     except _POSTGREST_ERRORS as e:
         logger.error(e)
         return False
@@ -191,6 +214,14 @@ def find_photo(photo_id: str) -> dict | None:
     except _POSTGREST_ERRORS as e:
         raise PhotoLookupError(photo_id) from e
     return response.data[0] if response.data else None
+
+
+def photo_is_gone(photo_id: str) -> bool:
+    """True only if the row is confirmed missing."""
+    try:
+        return find_photo(photo_id) is None
+    except PhotoLookupError:
+        return False
 
 
 def get_photo(photo_id: str, user_id: str) -> dict | None:
