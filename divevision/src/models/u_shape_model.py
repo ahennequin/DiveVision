@@ -1,9 +1,25 @@
+import logging
+from pathlib import Path
+
 import torch
 from PIL.Image import Image
 from torchvision.transforms import v2 as transforms
 
 from divevision.models.UShapeTransformer.Ushape_Trans import Generator as UshapeModel
 from divevision.src.models.abstract_model import AbstractModel
+
+_CHECKPOINT_DIR = "divevision/models/UShapeTransformer/saved_models/G"
+
+# The upstream checkpoint. Its stored BatchNorm statistics are unusable in eval
+# mode, so it is only the input of `divevision/src/recalibrate_u_shape.py`.
+SOURCE_CHECKPOINT_PATH = f"{_CHECKPOINT_DIR}/generator_795.pth"
+SOURCE_CHECKPOINT_SHA256 = (
+    "c595c2aa49cd9623d02379b3990ad955c46d65dd3095b2b1c5612744981d8fae"
+)
+
+# The served state dict: the upstream weights with re-estimated statistics.
+CHECKPOINT_PATH = f"{_CHECKPOINT_DIR}/generator_795_bn_recalibrated.pth"
+CHECKPOINT_SHA256 = "a5c24c29388f27c90940b47600d07d1c6ee06c9586faae53f6853f0d8fd38eb9"
 
 
 class UShapeModelWrapper(AbstractModel):
@@ -12,7 +28,7 @@ class UShapeModelWrapper(AbstractModel):
 
     def __init__(
         self,
-        checkpoint_path: str = "divevision/models/UShapeTransformer/saved_models/G/generator_795.pth",
+        checkpoint_path: str = CHECKPOINT_PATH,
         device: torch.device = torch.device("cpu"),
         # Legacy parameters
         img_dim=256,
@@ -53,7 +69,17 @@ class UShapeModelWrapper(AbstractModel):
         self.checkpoint_path = checkpoint_path
 
         self.load_checkpoint(device)
+        # Inference only: dropout off, BatchNorm on its stored statistics.
+        self.eval()
 
+    def load_checkpoint(self, device: torch.device) -> None:
+        super().load_checkpoint(device)
+        if not Path(self.checkpoint_path).exists():
+            logging.warning(
+                "Create it with `python -m divevision.src.recalibrate_u_shape`"
+            )
+
+    @torch.no_grad()
     def predict(self, degraded_image: Image) -> list[Image]:
         """We redefine the predict function, because the Model Implementation only accepts 256x256 pixels images. We want to resize back to the original image size."""
         # Preprocess the Degraded Image
@@ -104,17 +130,26 @@ class UShapeModelWrapper(AbstractModel):
             return torch.stack(preprocessed_images, dim=0)
         return transformations(degraded_image)
 
+    def normalize_output(self, model_output: torch.Tensor) -> torch.Tensor:
+        """Stretch each image to [0,1] (min-max over its pixels and channels)."""
+        image_dims = (-3, -2, -1)
+        low = model_output.amin(dim=image_dims, keepdim=True)
+        value_range = model_output.amax(dim=image_dims, keepdim=True) - low
+        stretched = (model_output - low) / value_range
+        # A flat image has no range to stretch.
+        return torch.where(value_range > 0, stretched, model_output.clip(0.0, 1.0))
+
     def postprocessing(
         self,
         model_output: torch.Tensor,
     ) -> list[Image]:
         """Postprocess the tensor output of the Model Implementation into an Enhanced Image. Input can be batched."""
 
+        model_output = self.normalize_output(model_output)
+
         def process_a_single_tensor(tensor):
             # Remove the batch dimension
             tensor = torch.squeeze(tensor, dim=0)
-            # Clip data between [0,1]
-            tensor = tensor.clip(0.0, 1.0)
             # Convert to PIL image
             image = transforms.ToPILImage()(tensor)
             return image

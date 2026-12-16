@@ -32,6 +32,10 @@ class AbstractModel(ABC, Module):
         """Preprocess the Degraded Image."""
         raise NotImplementedError
 
+    def normalize_output(self, model_output: torch.Tensor) -> torch.Tensor:
+        """Map `forward`'s output to the values postprocessing and the metrics use."""
+        return model_output
+
     @abstractmethod
     def postprocessing(self, model_output: torch.Tensor) -> Any:
         """Postprocess the model output into an Enhanced Image."""
@@ -46,7 +50,7 @@ class AbstractModel(ABC, Module):
             self.model_implementation.load_state_dict(
                 torch.load(
                     checkpoint_path,
-                    weights_only=False,
+                    weights_only=True,
                     map_location=device,
                 )
             )

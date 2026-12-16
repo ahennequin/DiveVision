@@ -63,12 +63,22 @@ has two current strands of work:
    - [UIEB dataset](https://li-chongyi.github.io/proj_benchmark.html) — expected at
      `divevision/data/UIEB/`, with `raw-890/` and `reference-890/` subdirectories (see
      `divevision/src/datasets/uieb_dataset.py`). Academic use only, per the dataset's terms.
-4. Try the notebook `divevision/notebooks/test_model.ipynb` to check that a model runs
+4. Create the weights the app and the benchmark actually load: the U-Shape checkpoint with its
+   BatchNorm statistics re-estimated (the downloaded one only works in training mode). With the
+   LSUI dataset in place, run
+   `poetry run python -m divevision.src.recalibrate_u_shape` (about 6 minutes on CPU). It writes
+   `generator_795_bn_recalibrated.pth` next to the downloaded `generator_795.pth`.
+5. Try the notebook `divevision/notebooks/test_model.ipynb` to check that a model runs
    end-to-end, using the poetry environment.
 
 ## Running the benchmark
 
 `divevision/src/test.py` runs both models against both datasets and logs metrics to MLflow.
+
+> **Older MLflow runs are not comparable with new ones.** Earlier runs left both models in
+> training mode (dropout on, BatchNorm on batch statistics, so results changed from run to run)
+> and scored U-Shape's unnormalised output. Both models now run in eval mode, and U-Shape loads
+> the recalibrated statistics and min-max normalises each output, the protocol the app uses.
 
 The supported way to run this is via Docker Compose, which supplies the required environment
 variables to each container itself:

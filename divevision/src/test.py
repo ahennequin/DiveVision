@@ -86,6 +86,8 @@ def run_benchmark(
                         degraded_image.to(device)
                     )
                     elapsed = time.process_time() - start
+                    # Score the same output values the app serves
+                    model_output = enhancement_model.normalize_output(model_output)
 
                     evaluation_metric_values["elapsed_s"].append(
                         [elapsed]
