@@ -346,6 +346,7 @@ def test_enhance_photo_job_gives_up_on_last_try(photos, monkeypatch):
 
 LIVE_USER = "33333333-3333-3333-3333-333333333333"
 DELETED_USER = "44444444-4444-4444-4444-444444444444"
+OTHER_LIVE_USER = "55555555-5555-5555-5555-555555555555"
 
 
 class FakeRedis:
@@ -488,11 +489,18 @@ def storage(monkeypatch):
         ),
     }
 
+    users = [SimpleNamespace(id=LIVE_USER), SimpleNamespace(id=OTHER_LIVE_USER)]
+
+    def list_users(page, per_page):
+        # Supabase Auth numbers pages from 1.
+        return users[(page - 1) * per_page : page * per_page] if page >= 1 else []
+
     def get_user_by_id(user_id):
         if user_id == DELETED_USER:
             raise supabase.AuthApiError("User not found", 404, "user_not_found")
 
     client.storage.from_.side_effect = buckets.__getitem__
+    client.auth.admin.list_users.side_effect = list_users
     client.auth.admin.get_user_by_id.side_effect = get_user_by_id
     monkeypatch.setattr(supabase_api, "get_admin_client", lambda: client)
     # Small pages, so listing has to paginate.
@@ -513,6 +521,37 @@ def test_sweep_removes_only_deleted_users_folders(redis, storage, monkeypatch):
         f"{LIVE_USER}/a.png",
         "not-a-user/d.jpg",
     }
+
+
+def test_orphan_sweep_only_looks_up_users_missing_from_the_listing(storage):
+    assert supabase_api.delete_orphaned_folders() == 3
+    storage.client.auth.admin.get_user_by_id.assert_called_once_with(DELETED_USER)
+
+
+def test_orphan_sweep_keeps_unlisted_folder_unless_auth_confirms_it_is_gone(storage):
+    storage.client.auth.admin.list_users.side_effect = lambda page, per_page: []
+    storage.client.auth.admin.get_user_by_id.side_effect = None
+
+    assert supabase_api.delete_orphaned_folders() == 0
+    assert f"{LIVE_USER}/a.jpg" in _all_paths(storage)
+    assert f"{DELETED_USER}/b.jpg" in _all_paths(storage)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        supabase.AuthApiError("bad key", 401, "bad_jwt"),
+        supabase.AuthRetryableError("gateway timeout", 504),
+        httpx.ConnectError("unreachable"),
+    ],
+)
+def test_orphan_sweep_keeps_everything_when_users_cannot_be_listed(storage, error):
+    before = _all_paths(storage)
+    storage.client.auth.admin.list_users.side_effect = error
+
+    assert supabase_api.delete_orphaned_folders() == 0
+    assert _all_paths(storage) == before
+    storage.client.auth.admin.get_user_by_id.assert_not_called()
 
 
 @pytest.mark.parametrize(

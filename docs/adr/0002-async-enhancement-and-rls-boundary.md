@@ -21,9 +21,10 @@ through the API (the #4 redesign chose "stay synchronous, no job queue"). For th
     count lives in Redis (no schema change), so losing Redis resets it.
   - *Orphaned storage.* Account erasure removes objects best-effort. The sweep deletes the
     `<user_id>/` folders in `images` and `processedimages` only when Supabase Auth answers
-    `user_not_found`; any other error keeps them. It makes one Auth lookup per folder, so its
-    cost grows with the number of Users. It does not catch objects left behind when a single
-    Photo of a live User is deleted.
+    `user_not_found`; any other error keeps them. It lists Users once per sweep (one Auth call
+    per 1000 Users) and only looks up folders whose User is not listed, so it stays short; it
+    shares the worker's single job slot, so its own timeout is one sweep interval. It does not
+    catch objects left behind when a single Photo of a live User is deleted.
 - **Supabase is the auth and read path.** Clients sign in with Supabase directly and read their
   Photos (rows, storage objects, Realtime events) straight from it. The API only verifies the
   access token and keeps the operations that need the model or admin rights.

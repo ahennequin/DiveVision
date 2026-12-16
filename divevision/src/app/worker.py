@@ -204,7 +204,12 @@ class WorkerSettings:
     functions = [enhance_photo]
     # Also at startup: a restart is when queued jobs are most likely lost.
     cron_jobs = [
-        cron(sweep, minute=sweep_minutes(SWEEP_INTERVAL_MINUTES), run_at_startup=True)
+        cron(
+            sweep,
+            minute=sweep_minutes(SWEEP_INTERVAL_MINUTES),
+            run_at_startup=True,
+            timeout=timedelta(minutes=SWEEP_INTERVAL_MINUTES),
+        )
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(REDIS_URL)

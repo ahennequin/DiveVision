@@ -384,13 +384,35 @@ def _user_is_gone(user_id: str) -> bool:
     return False
 
 
+def _existing_user_ids() -> set[str] | None:
+    """Ids of every user in Supabase Auth, or None if they can't be listed."""
+    users_api = get_admin_client().auth.admin
+    ids: set[str] = set()
+    page = 1
+    try:
+        while True:
+            users = users_api.list_users(page=page, per_page=_PAGE_SIZE)
+            ids.update(user.id for user in users)
+            if len(users) < _PAGE_SIZE:
+                return ids
+            page += 1
+    except (supabase.AuthError, httpx.HTTPError) as e:
+        logger.error("Could not list users: %s", e)
+        return None
+
+
 def delete_orphaned_folders() -> int:
     """Delete the storage folders of users who no longer exist.
 
     Catches what `delete_account`'s best-effort removal left behind. Only
-    folders named like a user id are considered. A failure is logged and left
-    for the next sweep. Returns the number of objects deleted.
+    folders named like a user id are considered. Users are listed once per
+    sweep; a folder whose user is not listed is only deleted once Auth also
+    confirms that user is gone. A failure is logged and left for the next
+    sweep. Returns the number of objects deleted.
     """
+    existing = _existing_user_ids()
+    if existing is None:
+        return 0
     client = get_admin_client()
     gone: dict[str, bool] = {}
     deleted = 0
@@ -411,6 +433,8 @@ def delete_orphaned_folders() -> int:
                 uuid.UUID(folder)
             except ValueError:
                 logger.warning("Ignoring folder %s/%s: not a user id", bucket, folder)
+                continue
+            if folder in existing:
                 continue
             if folder not in gone:
                 gone[folder] = _user_is_gone(folder)
