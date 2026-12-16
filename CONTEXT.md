@@ -46,8 +46,8 @@ _Avoid_: model, wrapper (that's the Enhancement Model's role, not the implementa
 **Checkpoint**:
 The trained weights file an Enhancement Model loads into its Model Implementation before it can
 run. Fetched separately from code, either via `download_resources.sh` (U-Shape Transformer) or a
-config-referenced path (CE-VAE); an Enhancement Model without its Checkpoint present still
-constructs but warns and runs with untrained weights.
+config-referenced path (CE-VAE). Without its Checkpoint, U-Shape refuses to construct, while
+CE-VAE still constructs but warns and runs with untrained weights.
 _Avoid_: weights (fine as prose, but prefer Checkpoint as the noun for "the file")
 
 ### Data and evaluation

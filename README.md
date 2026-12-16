@@ -57,18 +57,33 @@ has two current strands of work:
    - The CE-VAE checkpoint (`lsui-cevae-epoch119.ckpt`) is fetched from a GitHub Release asset
      on this repo (`cevae-checkpoint-v1` tag), and the U-Shape Transformer weights from Google
      Drive.
+   - It also fetches the U-Shape weights the app and the benchmark actually load,
+     `generator_795_bn_recalibrated.pth`, from a GitHub Release asset on this repo
+     (`ushape-bn-recalibrated-v1` tag): the Google Drive checkpoint with its BatchNorm statistics
+     re-estimated (the original only works in training mode). Without that file, loading U-Shape
+     fails instead of serving random weights.
 3. Download the datasets yourself — **this is not automated by any script in this repo**:
    - [LSUI dataset](https://bianlab.github.io/data.html) — expected at `divevision/data/LSUI/`,
      with `GT/` and `input/` subdirectories (see `divevision/src/datasets/lsui_dataset.py`).
    - [UIEB dataset](https://li-chongyi.github.io/proj_benchmark.html) — expected at
      `divevision/data/UIEB/`, with `raw-890/` and `reference-890/` subdirectories (see
      `divevision/src/datasets/uieb_dataset.py`). Academic use only, per the dataset's terms.
-4. Try the notebook `divevision/notebooks/test_model.ipynb` to check that a model runs
+4. Optional: regenerate `generator_795_bn_recalibrated.pth` instead of downloading it. With the
+   LSUI dataset in place, run
+   `poetry run python -m divevision.src.recalibrate_u_shape` (about 6 minutes on CPU). It writes
+   the file next to the downloaded `generator_795.pth` and warns if its sha256 differs from the
+   published asset's.
+5. Try the notebook `divevision/notebooks/test_model.ipynb` to check that a model runs
    end-to-end, using the poetry environment.
 
 ## Running the benchmark
 
 `divevision/src/test.py` runs both models against both datasets and logs metrics to MLflow.
+
+> **Older MLflow runs are not comparable with new ones.** Earlier runs left both models in
+> training mode (dropout on, BatchNorm on batch statistics, so results changed from run to run)
+> and scored U-Shape's unnormalised output. Both models now run in eval mode, and U-Shape loads
+> the recalibrated statistics and min-max normalises each output, the protocol the app uses.
 
 The supported way to run this is via Docker Compose, which supplies the required environment
 variables to each container itself:

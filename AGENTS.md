@@ -75,8 +75,8 @@ Every per-user table/bucket is RLS-scoped to `auth.uid()` - never add a blanket
 policies together, so the blanket one silently wins and defeats the scoping. Future public
 sharing must stay additive and never cover the `images` bucket (Originals may carry GPS/EXIF).
 
-`main.py` must not import `divevision.src.models` (importing it instantiates and loads the
-model); only the worker loads it, via `enhancement.load_model()`. `POST /photos/` inserts a
+`main.py` must not import `divevision.src.models` (it pulls in torch and the vendored model
+code); only the worker loads it, via `enhancement.load_model()`. `POST /photos/` inserts a
 `pending` row (if the User's quota allows), stores the Original, and enqueues `enhance_photo` with the photo id as the arq job
 id; the worker marks the row `processing`, then `completed` or `failed`. `POST /leaderboard/`
 is a separate, non-user-auth path gated by a shared secret (`LEADERBOARD_SHARED_SECRET`,

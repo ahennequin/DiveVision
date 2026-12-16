@@ -37,6 +37,7 @@ class CVAEModelWrapper(AbstractModel):
         self.checkpoint_path = config.model.params.ckpt_path
 
         self.load_checkpoint(device)
+        self.eval()  # inference only: dropout off, stored BatchNorm statistics
 
     def load_checkpoint(self, device: torch.device) -> None:
         self.model_implementation.to(device)
