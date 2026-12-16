@@ -91,7 +91,8 @@ Fill in this app's own Supabase project variables (`SUPABASE_URL`, `SUPABASE_KEY
 `SUPABASE_SERVICE_ROLE_KEY`, `LEADERBOARD_SHARED_SECRET`) plus `REDIS_URL` and
 `CORS_ALLOWED_ORIGINS` in `.env` — see `AGENTS.md` for why this is a separate Supabase project
 from the MLflow tracking backend's. Validate `supabase/migrations/` locally with
-`supabase start` (requires Docker) before relying on them.
+`supabase start` (requires Docker) before relying on them. To apply the migrations and auth
+settings to a hosted project, see [`docs/deploy-supabase.md`](docs/deploy-supabase.md).
 
 Via Docker Compose (reads `.env` through `env_file`, no export needed), which starts the API,
 the enhancement worker, and Redis:

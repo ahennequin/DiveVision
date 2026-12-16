@@ -1,0 +1,52 @@
+# Auth settings of the hosted (production) Supabase project.
+#
+# Apply with `supabase/production/deploy.sh auth`; see docs/deploy-supabase.md.
+# This is deliberately separate from ../../config.toml (the local stack): `config push`
+# writes only what the pushed file declares, so no local value can reach production.
+#
+# env() values come from the shell. The CLI pushes an unset variable as the literal text
+# "env(NAME)", and does not expand env() inside arrays: deploy.sh checks the former, and
+# additional_redirect_urls is a single env() string for the latter.
+
+[auth]
+enabled = true
+site_url = "env(PROD_SITE_URL)"
+# Comma-separated; deploy.sh defaults it to "$PROD_SITE_URL/**".
+additional_redirect_urls = "env(PROD_REDIRECT_URLS)"
+enable_signup = true
+enable_anonymous_sign_ins = false
+minimum_password_length = 8
+
+[auth.rate_limit]
+# Auth emails per hour across the project. Raise it if sign-ups are being refused,
+# within the SMTP provider's own limit.
+email_sent = 30
+
+[auth.email]
+enabled = true
+enable_confirmations = true
+double_confirm_changes = true
+max_frequency = "60s"
+otp_expiry = 3600
+
+[auth.email.smtp]
+enabled = true
+host = "env(SMTP_HOST)"
+port = "env(SMTP_PORT)"
+user = "env(SMTP_USER)"
+pass = "env(SMTP_PASS)"
+admin_email = "env(SMTP_ADMIN_EMAIL)"
+sender_name = "DiveVision"
+
+# Email and password only: no phone or social sign-in.
+[auth.sms]
+enabled = false
+
+[auth.external.apple]
+enabled = false
+
+[auth.external.github]
+enabled = false
+
+[auth.external.google]
+enabled = false
