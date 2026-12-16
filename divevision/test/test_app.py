@@ -1,5 +1,8 @@
+import asyncio
 import io
+import threading
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -13,6 +16,12 @@ client = TestClient(app)
 AUTH_HEADERS = {"Authorization": "Bearer access"}
 USER_ID = "11111111-1111-1111-1111-111111111111"
 PHOTO_ID = "22222222-2222-2222-2222-222222222222"
+LEADERBOARD_ENTRY = {
+    "model_name": "U-Shape",
+    "dataset_name": "UIEB",
+    "metric_name": "ssim",
+    "score": 0.9,
+}
 
 
 class FakeQueue:
@@ -270,6 +279,83 @@ def test_delete_account_requires_auth(signed_in):
     assert response.status_code == 401
 
 
+# -- event loop ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "slow_call, request_kwargs, expected_status",
+    [
+        (
+            "upload_image",
+            {
+                "method": "POST",
+                "url": "/photos/",
+                "files": {"file": ("foo.png", _image_bytes(), "image/png")},
+            },
+            202,
+        ),
+        (
+            "create_photo",
+            {
+                "method": "POST",
+                "url": "/photos/",
+                "files": {"file": ("foo.png", _image_bytes(), "image/png")},
+            },
+            202,
+        ),
+        ("delete_photo", {"method": "DELETE", "url": f"/photos/{PHOTO_ID}/"}, 204),
+        ("delete_account", {"method": "DELETE", "url": "/account/"}, 204),
+        (
+            "insert_leaderboard_entry",
+            {
+                "method": "POST",
+                "url": "/leaderboard/",
+                "json": LEADERBOARD_ENTRY,
+                "headers": {"X-Leaderboard-Secret": "top-secret"},
+            },
+            201,
+        ),
+    ],
+)
+def test_slow_supabase_call_does_not_block_other_requests(
+    signed_in,
+    queue,
+    storage,
+    monkeypatch,
+    slow_call,
+    request_kwargs,
+    expected_status,
+):
+    monkeypatch.setenv("LEADERBOARD_SHARED_SECRET", "top-secret")
+    started, release = threading.Event(), threading.Event()
+    released_in_time = []
+
+    def slow(*args, **kwargs):
+        started.set()
+        # Times out only if the second request can't run while this one waits.
+        released_in_time.append(release.wait(timeout=5))
+        return True
+
+    monkeypatch.setattr(supabase_api, slow_call, slow)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test", headers=AUTH_HEADERS
+        ) as async_client:
+            slow_request = asyncio.create_task(async_client.request(**request_kwargs))
+            assert await asyncio.to_thread(started.wait, 5)
+            other = await async_client.get("/openapi.json")
+            release.set()
+            return await slow_request, other
+
+    slow_response, other_response = asyncio.run(scenario())
+
+    assert released_in_time == [True]
+    assert other_response.status_code == 200
+    assert slow_response.status_code == expected_status
+
+
 # -- CORS ----------------------------------------------------------------------------
 
 
@@ -299,13 +385,6 @@ def test_cors_rejects_unknown_origin():
 
 
 # -- POST /leaderboard/ (unchanged) ----------------------------------------------------
-
-LEADERBOARD_ENTRY = {
-    "model_name": "U-Shape",
-    "dataset_name": "UIEB",
-    "metric_name": "ssim",
-    "score": 0.9,
-}
 
 
 def test_leaderboard_rejects_missing_secret(monkeypatch):
