@@ -3,16 +3,16 @@ import io
 import socket
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import arq.worker
 import httpx
 import pytest
-import supabase
 from arq.jobs import JobStatus
 from arq.worker import Retry, Worker, check_health, get_kwargs
 from PIL import Image
 
+import supabase
 from divevision.src.app import enhancement, supabase_api, worker
 
 PHOTO_ID = "22222222-2222-2222-2222-222222222222"
@@ -329,7 +329,7 @@ def test_process_photo_logs_when_failed_status_cannot_be_written_on_last_try(
 def test_enhance_photo_job_uses_model_loaded_at_startup(photos, monkeypatch):
     model = FakeModel()
     monkeypatch.setattr(worker, "load_model", lambda: model)
-    ctx: dict = {"job_try": 1}
+    ctx: dict = {"job_try": 1, "redis": AsyncMock()}
 
     asyncio.run(worker.startup(ctx))
     assert asyncio.run(worker.enhance_photo(ctx, PHOTO_ID)) == "completed"

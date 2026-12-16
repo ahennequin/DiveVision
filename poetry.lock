@@ -1953,6 +1953,7 @@ python-versions = ">=3.10"
 groups = ["main"]
 files = [
     {file = "google_auth-2.57.0-py3-none-any.whl", hash = "sha256:180dafe015cfb62193bea26b677500fab5b9fd51a1e825ebf3ad9b182047ae59"},
+    {file = "google_auth-2.57.0.tar.gz", hash = "sha256:9b4f96d6a1feb5f7201231f47cfb3de08d8f176f8a61f9e461555116e95a8789"},
 ]
 
 [package.dependencies]
@@ -7285,4 +7286,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "ff8d4ec3e8ddf5ef17783d62379091465c91ae6e2e44ac76c34e0bd84f082389"
+content-hash = "dbfea2a2726cb2a92baeb1c4b38a2860452a3b71d4ff72a47cda8462a7920ca8"

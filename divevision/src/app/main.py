@@ -3,13 +3,16 @@ import io
 import logging
 import math
 import os
+import re
 import secrets
+import time as clock
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, time, timedelta, timezone
 from typing import Annotated, Literal
 
+import sentry_sdk
 from arq import ArqRedis, create_pool
 from arq.connections import RedisSettings
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
@@ -21,11 +24,16 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from starlette.datastructures import Headers, MutableHeaders
 
-from divevision.src.app import supabase_api
+from divevision.src.app import observability, supabase_api
 from divevision.src.app.enhancement import MODEL_NAME
 
 logger = logging.getLogger(__name__)
+
+# After the imports: `supabase_api` loads `.env`.
+observability.configure_logging("api")
+observability.init_error_reporting("api")
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 # Comma-separated origins allowed to call the API from a browser (the Expo
@@ -54,6 +62,61 @@ async def lifespan(app: FastAPI):
         await queue.aclose()
 
 
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+# Probed every few seconds: logged only at DEBUG unless they fail.
+_PROBE_PATHS = ("/healthz", "/readyz")
+
+
+class RequestLogMiddleware:
+    """Give each request an id and log one line when it finishes.
+
+    The id is the caller's (or proxy's) `X-Request-ID` if it is a plain token,
+    else a new one. It is on every log line and error report of the request,
+    and returned in the response's `X-Request-ID`.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        request_id = Headers(scope=scope).get("x-request-id", "")
+        if not _REQUEST_ID.fullmatch(request_id):
+            request_id = uuid.uuid4().hex
+        token = observability.request_id_var.set(request_id)
+        sentry_sdk.set_tag("request_id", request_id)
+        status = 500  # unless a response starts
+        started = clock.perf_counter()
+
+        async def send_with_id(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_id)
+        finally:
+            # The route's template, never the raw path.
+            route = getattr(scope.get("route"), "path", None)
+            quiet = scope["path"] in _PROBE_PATHS and status < 400
+            logger.log(
+                logging.DEBUG if quiet else logging.INFO,
+                "Request finished",
+                extra={
+                    "event": "request_finished",
+                    "method": scope["method"],
+                    "route": route,
+                    "status": status,
+                    "duration_ms": round((clock.perf_counter() - started) * 1000, 1),
+                },
+            )
+            observability.request_id_var.reset(token)
+
+
 app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
@@ -62,6 +125,8 @@ app.add_middleware(
     allow_methods=["POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+# Added last, so it is outermost and also covers CORS preflights.
+app.add_middleware(RequestLogMiddleware)
 
 
 class PhotoCreated(BaseModel):
@@ -282,6 +347,10 @@ async def upload_photo(
         )
         raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
 
+    logger.info(
+        "Enhancement queued",
+        extra={"event": "job_queued", "job_id": photo_id},
+    )
     return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
 

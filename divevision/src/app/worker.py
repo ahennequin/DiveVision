@@ -13,14 +13,19 @@ import asyncio
 import logging
 import os
 import socket
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 
+import sentry_sdk
 from arq import cron
 from arq.connections import RedisSettings
+from arq.constants import default_queue_name
 from arq.jobs import Job, JobStatus
 from arq.worker import Retry
 
-from divevision.src.app import supabase_api
+from divevision.src.app import observability, supabase_api
 from divevision.src.app.enhancement import (
     ENHANCED_CONTENT_TYPE,
     enhance_image,
@@ -28,6 +33,14 @@ from divevision.src.app.enhancement import (
 )
 
 logger = logging.getLogger(__name__)
+
+# After the imports (`supabase_api` loads `.env`), and before arq creates the
+# worker, which Sentry's arq integration hooks.
+observability.configure_logging("worker")
+observability.init_error_reporting("worker")
+
+# How often the queue depth is logged.
+QUEUE_DEPTH_INTERVAL_SECONDS = 60
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 # Ride out a Supabase outage of ~25 minutes: 10s, 20s, 40s, ... capped at 5 min.
@@ -131,13 +144,49 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
     return _retry_or_fail(photo_id, job_try)
 
 
+@asynccontextmanager
+async def _logged_job(ctx: dict, job: str) -> AsyncIterator[dict]:
+    """Bind the job id to logs and errors, and log one `job_finished` line.
+
+    The body sets `outcome` on the yielded dict, which goes into that line.
+    """
+    job_id = ctx.get("job_id")
+    token = observability.job_id_var.set(job_id)
+    sentry_sdk.set_tag("job_id", job_id)
+    result: dict = {"outcome": "error"}
+    started = time.perf_counter()
+    try:
+        yield result
+    except Retry:
+        result["outcome"] = "retry"
+        raise
+    except asyncio.CancelledError:
+        # `job_timeout`, or the worker shutting down.
+        result["outcome"] = "cancelled"
+        raise
+    finally:
+        logger.info(
+            "Job finished",
+            extra={
+                "event": "job_finished",
+                "job": job,
+                "job_try": ctx.get("job_try"),
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                **result,
+            },
+        )
+        observability.job_id_var.reset(token)
+
+
 async def enhance_photo(ctx: dict, photo_id: str) -> str:
     """arq job: enhance the photo `photo_id` (job id is the photo id too)."""
     # Inference and supabase-py calls are blocking; keep them off the event loop
     # so arq can still heartbeat and enforce `job_timeout`.
-    return await asyncio.to_thread(
-        process_photo, ctx["model"], photo_id, ctx["job_try"]
-    )
+    async with _logged_job(ctx, "enhance_photo") as result:
+        result["outcome"] = await asyncio.to_thread(
+            process_photo, ctx["model"], photo_id, ctx["job_try"]
+        )
+    return result["outcome"]
 
 
 def sweep_minutes(interval: int) -> set[int]:
@@ -166,6 +215,7 @@ async def _recover_photo(redis, photo_id: str) -> str | None:
             "Photo %s still stuck after %d re-queues; marked failed",
             photo_id,
             MAX_REQUEUES,
+            extra={"event": "photo_failed", "job_id": photo_id},
         )
         return "failed"
 
@@ -183,22 +233,51 @@ async def sweep(ctx: dict) -> dict[str, int]:
     Returns how many photos were re-queued and failed, and how many orphaned
     storage objects were deleted.
     """
-    counts = {"requeued": 0, "failed": 0}
-    cutoff = datetime.now(timezone.utc) - STUCK_PHOTO_AFTER
-    for photo_id in await asyncio.to_thread(
-        supabase_api.find_unfinished_photo_ids, cutoff
-    ):
-        outcome = await _recover_photo(ctx["redis"], photo_id)
-        if outcome:
-            counts[outcome] += 1
-    counts["orphans_deleted"] = await asyncio.to_thread(
-        supabase_api.delete_orphaned_folders
-    )
+    async with _logged_job(ctx, "sweep") as result:
+        counts = {"requeued": 0, "failed": 0}
+        cutoff = datetime.now(timezone.utc) - STUCK_PHOTO_AFTER
+        for photo_id in await asyncio.to_thread(
+            supabase_api.find_unfinished_photo_ids, cutoff
+        ):
+            outcome = await _recover_photo(ctx["redis"], photo_id)
+            if outcome:
+                counts[outcome] += 1
+        counts["orphans_deleted"] = await asyncio.to_thread(
+            supabase_api.delete_orphaned_folders
+        )
+        result.update(counts, outcome="completed")
     return counts
 
 
+async def log_queue_depth(redis) -> None:
+    """Log how many jobs are waiting, deferred for a retry, or running."""
+    depth = await redis.zcard(default_queue_name)
+    logger.info("Queue depth", extra={"event": "queue_depth", "queue_depth": depth})
+
+
+async def _report_queue_depth(redis) -> None:
+    # Not a cron job: that would wait behind the very backlog it should report.
+    while True:
+        try:
+            await log_queue_depth(redis)
+        except Exception:
+            logger.warning("Could not read the queue depth", exc_info=True)
+        await asyncio.sleep(QUEUE_DEPTH_INTERVAL_SECONDS)
+
+
 async def startup(ctx: dict) -> None:
+    # Again: without `--custom-log-dict`, the arq CLI has added its own handler.
+    observability.configure_logging("worker")
     ctx["model"] = load_model()
+    ctx["queue_depth_task"] = asyncio.create_task(_report_queue_depth(ctx["redis"]))
+
+
+async def shutdown(ctx: dict) -> None:
+    task = ctx.get("queue_depth_task")
+    if task is not None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 class WorkerSettings:
@@ -213,6 +292,7 @@ class WorkerSettings:
         )
     ]
     on_startup = startup
+    on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(REDIS_URL)
     # One CPU-bound inference at a time per process; scale by adding workers.
     max_jobs = 1

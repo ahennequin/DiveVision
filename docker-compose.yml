@@ -35,7 +35,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
-    command: ["arq", "divevision.src.app.worker.WorkerSettings"]
+    command:
+      - arq
+      - divevision.src.app.worker.WorkerSettings
+      - --custom-log-dict
+      - divevision.src.app.observability.ARQ_LOG_CONFIG
     environment:
       - PYTHONPATH=/app
       - REDIS_URL=redis://redis:6379
