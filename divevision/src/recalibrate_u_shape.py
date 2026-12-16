@@ -11,8 +11,9 @@ Run from the repository root, with the upstream checkpoint and LSUI in place:
     python -m divevision.src.recalibrate_u_shape
 
 The result is what the app and the benchmark load, and what is published as a
-release asset; `CHECKPOINT_SHA256` pins that file. The bytes can differ on
-another CPU or PyTorch version, so change the pin only together with the asset.
+release asset; `CHECKPOINT_SHA256` pins that file, and U-Shape refuses to load any
+other. The bytes can differ on another CPU or PyTorch version, so change the pin
+only together with the asset.
 """
 
 import argparse
@@ -103,7 +104,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     # Floating-point sums depend on how they are split across threads.
     torch.set_num_threads(1)
     paths = calibration_images(args.calibration_dir)
-    model = UShapeModelWrapper(checkpoint_path=str(args.source))
+    model = UShapeModelWrapper(
+        checkpoint_path=str(args.source), checkpoint_sha256=SOURCE_CHECKPOINT_SHA256
+    )
     recalibrate(model, load_batches(model, paths))
 
     # Serialised to memory first: saving to a path embeds its name in the file.

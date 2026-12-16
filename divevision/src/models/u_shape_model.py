@@ -29,6 +29,7 @@ class UShapeModelWrapper(AbstractModel):
         self,
         checkpoint_path: str | None = CHECKPOINT_PATH,
         device: torch.device = torch.device("cpu"),
+        checkpoint_sha256: str | None = CHECKPOINT_SHA256,
         # Legacy parameters
         img_dim=256,
         patch_dim=16,
@@ -66,6 +67,7 @@ class UShapeModelWrapper(AbstractModel):
 
         self.img_dim = img_dim
         self.checkpoint_path = checkpoint_path
+        self.checkpoint_sha256 = checkpoint_sha256
 
         self.load_checkpoint(device)
         # Inference only: dropout off, BatchNorm on its stored statistics.
