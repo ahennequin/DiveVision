@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from arq import ArqRedis, create_pool
 from arq.connections import RedisSettings
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
@@ -26,8 +27,10 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 _cors_origins = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:8081")
 CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors_origins.split(",") if o.strip()]
 
-# Same cap as the storage buckets' `file_size_limit` (supabase/migrations/).
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+# Checked only once the whole body has been received, so the reverse proxy must
+# enforce its own body limit too (README, "Deployment notes"). Stays below the
+# storage buckets' `file_size_limit` (supabase/migrations/).
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Formats the buckets accept (`allowed_mime_types`), keyed by PIL format.
 ACCEPTED_FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
 
@@ -150,13 +153,23 @@ async def upload_photo(
     photo_id = str(uuid.uuid4())
     original_path = f"{user_id}/{photo_id}.{extension}"
 
-    if not supabase_api.upload_image(
-        contents, supabase_api.IMAGES_BUCKET, original_path, content_type
+    # `supabase_api` is synchronous, so its calls run in the threadpool to keep
+    # a slow one from stalling the event loop.
+    if not await run_in_threadpool(
+        supabase_api.upload_image,
+        contents,
+        supabase_api.IMAGES_BUCKET,
+        original_path,
+        content_type,
     ):
         raise HTTPException(status_code=502, detail="Could not store the photo")
 
-    if not supabase_api.create_photo(photo_id, user_id, original_path, MODEL_NAME):
-        supabase_api.delete_images(supabase_api.IMAGES_BUCKET, [original_path])
+    if not await run_in_threadpool(
+        supabase_api.create_photo, photo_id, user_id, original_path, MODEL_NAME
+    ):
+        await run_in_threadpool(
+            supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
+        )
         raise HTTPException(status_code=502, detail="Could not record the photo")
 
     try:
@@ -164,15 +177,17 @@ async def upload_photo(
         await queue.enqueue_job("enhance_photo", photo_id, _job_id=photo_id)
     except (RedisError, OSError):
         logger.exception("Could not enqueue enhancement for photo %s", photo_id)
-        supabase_api.delete_photo_row(photo_id)
-        supabase_api.delete_images(supabase_api.IMAGES_BUCKET, [original_path])
+        await run_in_threadpool(supabase_api.delete_photo_row, photo_id)
+        await run_in_threadpool(
+            supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
+        )
         raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
 
     return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
 
 @app.delete("/photos/{photo_id}/", status_code=204, responses=_errors(401, 404))
-async def delete_photo(
+def delete_photo(
     photo_id: uuid.UUID,
     user_id: Annotated[str, Depends(current_user_id)],
 ):
@@ -183,7 +198,7 @@ async def delete_photo(
 
 
 @app.delete("/account/", status_code=204, responses=_errors(400, 401))
-async def delete_account(
+def delete_account(
     user_id: Annotated[str, Depends(current_user_id)],
 ):
     """Erase the caller's account: the auth user (cascading rows), then storage."""
@@ -205,7 +220,7 @@ def leaderboard_auth(x_leaderboard_secret: Annotated[str, Header()]) -> None:
 
 
 @app.post("/leaderboard/", status_code=201)
-async def record_leaderboard_entry(
+def record_leaderboard_entry(
     entry: LeaderboardEntry,
     _: None = Depends(leaderboard_auth),
 ):

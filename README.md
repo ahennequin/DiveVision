@@ -112,6 +112,14 @@ All endpoints except `/leaderboard/` need `Authorization: Bearer <Supabase acces
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket) or `failed`.
 
+### Deployment notes
+
+- The reverse proxy in front of the API **must enforce a request body limit**. The API rejects
+  photos over 25 MiB (`MAX_UPLOAD_BYTES`), but only after the whole multipart body has been
+  received and spooled, so it does not protect against huge requests. Set the proxy limit
+  slightly higher, to leave room for the multipart framing: 26 MiB (nginx
+  `client_max_body_size 26m;`, Caddy `request_body { max_size 26MiB }`).
+
 ## Running the client
 
 See `client/README.md`. In short: fill `SUPABASE_URL`, the publishable `SUPABASE_KEY` and
