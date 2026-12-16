@@ -11,7 +11,7 @@ from divevision.src.models.u_shape_model import UShapeModelWrapper
 @pytest.mark.parametrize(
     "enhancement_model",
     [
-        pytest.param(UShapeModelWrapper(), id="UShapeModel"),
+        pytest.param(UShapeModelWrapper(checkpoint_path=None), id="UShapeModel"),
         pytest.param(CVAEModelWrapper(), id="CVAEModel"),
     ],
 )

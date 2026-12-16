@@ -57,17 +57,22 @@ has two current strands of work:
    - The CE-VAE checkpoint (`lsui-cevae-epoch119.ckpt`) is fetched from a GitHub Release asset
      on this repo (`cevae-checkpoint-v1` tag), and the U-Shape Transformer weights from Google
      Drive.
+   - It also fetches the U-Shape weights the app and the benchmark actually load,
+     `generator_795_bn_recalibrated.pth`, from a GitHub Release asset on this repo
+     (`ushape-bn-recalibrated-v1` tag): the Google Drive checkpoint with its BatchNorm statistics
+     re-estimated (the original only works in training mode). Without that file, loading U-Shape
+     fails instead of serving random weights.
 3. Download the datasets yourself — **this is not automated by any script in this repo**:
    - [LSUI dataset](https://bianlab.github.io/data.html) — expected at `divevision/data/LSUI/`,
      with `GT/` and `input/` subdirectories (see `divevision/src/datasets/lsui_dataset.py`).
    - [UIEB dataset](https://li-chongyi.github.io/proj_benchmark.html) — expected at
      `divevision/data/UIEB/`, with `raw-890/` and `reference-890/` subdirectories (see
      `divevision/src/datasets/uieb_dataset.py`). Academic use only, per the dataset's terms.
-4. Create the weights the app and the benchmark actually load: the U-Shape checkpoint with its
-   BatchNorm statistics re-estimated (the downloaded one only works in training mode). With the
+4. Optional: regenerate `generator_795_bn_recalibrated.pth` instead of downloading it. With the
    LSUI dataset in place, run
    `poetry run python -m divevision.src.recalibrate_u_shape` (about 6 minutes on CPU). It writes
-   `generator_795_bn_recalibrated.pth` next to the downloaded `generator_795.pth`.
+   the file next to the downloaded `generator_795.pth` and warns if its sha256 differs from the
+   published asset's.
 5. Try the notebook `divevision/notebooks/test_model.ipynb` to check that a model runs
    end-to-end, using the poetry environment.
 

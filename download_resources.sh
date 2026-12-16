@@ -10,6 +10,10 @@ function download_u_shape_transformer_resources () {
 
     # Clean up
     rm saved_models.zip
+
+    # The served weights: the above with re-estimated BatchNorm statistics
+    # (regenerate with `python -m divevision.src.recalibrate_u_shape`)
+    wget -O divevision/models/UShapeTransformer/saved_models/G/generator_795_bn_recalibrated.pth https://github.com/ahennequin/DiveVision/releases/download/ushape-bn-recalibrated-v1/generator_795_bn_recalibrated.pth
 }
 
 function download_cevae_resources () {

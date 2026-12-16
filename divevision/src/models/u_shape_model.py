@@ -1,4 +1,3 @@
-import logging
 from pathlib import Path
 
 import torch
@@ -28,7 +27,7 @@ class UShapeModelWrapper(AbstractModel):
 
     def __init__(
         self,
-        checkpoint_path: str = CHECKPOINT_PATH,
+        checkpoint_path: str | None = CHECKPOINT_PATH,
         device: torch.device = torch.device("cpu"),
         # Legacy parameters
         img_dim=256,
@@ -73,11 +72,15 @@ class UShapeModelWrapper(AbstractModel):
         self.eval()
 
     def load_checkpoint(self, device: torch.device) -> None:
-        super().load_checkpoint(device)
-        if not Path(self.checkpoint_path).exists():
-            logging.warning(
-                "Create it with `python -m divevision.src.recalibrate_u_shape`"
+        """Load `checkpoint_path`; `None` keeps the random initial weights."""
+        path = self.checkpoint_path
+        if path is not None and not Path(path).is_file():
+            raise FileNotFoundError(
+                f"U-Shape checkpoint not found at {path}. "
+                "Download it with `./download_resources.sh`, or create it with "
+                "`python -m divevision.src.recalibrate_u_shape`."
             )
+        super().load_checkpoint(device)
 
     @torch.no_grad()
     def predict(self, degraded_image: Image) -> list[Image]:

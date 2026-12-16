@@ -1,9 +1,10 @@
 """The U-Shape inference protocol: deterministic, and at the measured quality.
 
-Most tests here run without the checkpoint (random weights are enough to show
-that dropout is off and batches don't interact). The PSNR floor needs the
-served checkpoint and skips without it; point `DIVEVISION_U_SHAPE_CHECKPOINT`
-at a copy kept outside the default path.
+Most tests here run without the checkpoint (`checkpoint_path=None`: random
+weights are enough to show that dropout is off and batches don't interact).
+The PSNR floor needs the served checkpoint (`./download_resources.sh`) and
+skips without it; point `DIVEVISION_U_SHAPE_CHECKPOINT` at a copy kept
+outside the default path.
 """
 
 import io
@@ -32,7 +33,7 @@ SERVED_CHECKPOINT = Path(
 
 @pytest.fixture(scope="module")
 def model():
-    return UShapeModelWrapper()
+    return UShapeModelWrapper(checkpoint_path=None)
 
 
 def _sample(number: int) -> bytes:
@@ -103,9 +104,18 @@ def test_checkpoint_is_loaded_with_weights_only(tmp_path):
         UShapeModelWrapper(checkpoint_path=str(checkpoint))
 
 
+def test_a_missing_checkpoint_is_an_error_not_random_weights(tmp_path):
+    missing = tmp_path / "generator_795_bn_recalibrated.pth"
+
+    with pytest.raises(FileNotFoundError, match="download_resources.sh") as error:
+        UShapeModelWrapper(checkpoint_path=str(missing))
+
+    assert str(missing) in str(error.value)
+
+
 def test_recalibrate_rebuilds_batch_norm_statistics_and_leaves_eval_mode():
     torch.manual_seed(0)
-    model = UShapeModelWrapper(checkpoint_path="no-such-checkpoint.pth")
+    model = UShapeModelWrapper(checkpoint_path=None)
     batches = [_batch(model, 19, 1226), _batch(model, 1226, 19)]
 
     recalibrate_u_shape.recalibrate(model, batches)

@@ -20,7 +20,7 @@ ENHANCED_CONTENT_TYPE = "image/png"
 
 
 def load_model() -> "AbstractModel":
-    """Load the Enhancement Model the app serves (import registers and loads it)."""
+    """Load the Enhancement Model the app serves; raises if its checkpoint is missing."""
     from divevision.src.models import AbstractModel
 
     return AbstractModel.get_model(MODEL_NAME)
