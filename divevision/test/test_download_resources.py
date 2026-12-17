@@ -44,9 +44,7 @@ def test_a_download_with_the_expected_checksum_is_kept(tmp_path):
     ids=["mismatch", "failed-download"],
 )
 def test_a_bad_download_is_deleted(tmp_path, fake_wget):
-    result = _run(
-        f"{fake_wget}; download_verified url model.pth {'0' * 64}", tmp_path
-    )
+    result = _run(f"{fake_wget}; download_verified url model.pth {'0' * 64}", tmp_path)
 
     assert result.returncode != 0
     assert list(tmp_path.iterdir()) == []
