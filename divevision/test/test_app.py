@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 from arq.constants import result_key_prefix
+from fastapi.testclient import TestClient
 from PIL import Image
 from redis.exceptions import ConnectionError as RedisConnectionError
 

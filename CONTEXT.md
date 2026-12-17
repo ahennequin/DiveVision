@@ -104,7 +104,7 @@ _Avoid_: task, request (the upload request returns before the job runs)
 **Photo Status**:
 Where a Photo is in its Enhancement Job's lifecycle: `pending` (stored and queued) →
 `processing` (picked up by the worker) → `completed` (Enhanced Image stored) or `failed`.
-Clients watch it change via Supabase Realtime.
+Retrying a `failed` Photo puts it back to `pending`. Clients watch it change via Supabase Realtime.
 _Avoid_: state, progress
 
 ## Out of scope
