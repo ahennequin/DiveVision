@@ -137,7 +137,8 @@ All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorizati
 `POST /photos/` (multipart `file`, JPEG or PNG) answers `202 {"id": ..., "status": "pending"}`;
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket, and `thumbnail_path`: a JPEG with a long edge of at most 512 px, without
-EXIF, next to it; null for Photos enhanced before thumbnails existed) or `failed`.
+EXIF, next to it; null for Photos enhanced before thumbnails existed or whose thumbnail could not
+be stored) or `failed`.
 
 The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
 without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds
