@@ -85,7 +85,7 @@ class RequestLogMiddleware:
         request_id = Headers(scope=scope).get("x-request-id", "")
         if not _REQUEST_ID.fullmatch(request_id):
             request_id = uuid.uuid4().hex
-        token = observability.request_id_var.set(request_id)
+        observability.request_id_var.set(request_id)
         sentry_sdk.set_tag("request_id", request_id)
         status = 500  # unless a response starts
         started = clock.perf_counter()
@@ -114,10 +114,15 @@ class RequestLogMiddleware:
                     "duration_ms": round((clock.perf_counter() - started) * 1000, 1),
                 },
             )
-            observability.request_id_var.reset(token)
 
 
-app = FastAPI(lifespan=lifespan)
+class _App(FastAPI):
+    def build_middleware_stack(self):
+        # Outside Starlette's ServerErrorMiddleware, so its 500s carry the id.
+        return RequestLogMiddleware(super().build_middleware_stack())
+
+
+app = _App(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -125,8 +130,6 @@ app.add_middleware(
     allow_methods=["POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
-# Added last, so it is outermost and also covers CORS preflights.
-app.add_middleware(RequestLogMiddleware)
 
 
 class PhotoCreated(BaseModel):

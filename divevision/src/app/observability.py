@@ -99,8 +99,8 @@ _REDACTIONS = (
     (re.compile(r"\bsb_(?:secret|publishable)_[\w-]+"), "[token]"),
     (re.compile(r"(?i)\b(bearer)\s+[\w.~+/=-]{8,}"), r"\1 [token]"),
     # Supabase user ids, recognised by context: photo and job ids are UUIDs too
-    # and stay. `<user_id>/<file>` is a storage path.
-    (re.compile(rf"{_UUID}(?=/|%2F)"), "[user]"),
+    # and stay. `<user_id>/<photo_id>.<ext>` is a storage path.
+    (re.compile(rf"{_UUID}(?=(?:/|%2F){_UUID}\.)"), "[user]"),
     (
         re.compile(
             rf"((?:\busers?[ /]|user_id\W{{0,6}}(?:eq\.)?|images/){{1}}){_UUID}"

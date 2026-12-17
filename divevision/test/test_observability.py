@@ -117,6 +117,8 @@ def test_json_lines_carry_ids_extras_and_traceback():
         (f"Key (user_id)=({USER_ID})", "Key (user_id)=([user])"),
         (f"{{'p_user_id': '{USER_ID}'}}", "{'p_user_id': '[user]'}"),
         (f"folder processedimages/{USER_ID}", "folder processedimages/[user]"),
+        (f"{USER_ID}%2F{PHOTO_ID}.png", f"[user]%2F{PHOTO_ID}.png"),
+        (f"DELETE /photos/{PHOTO_ID}/", f"DELETE /photos/{PHOTO_ID}/"),
         (f"Enhancement failed for photo {PHOTO_ID}",) * 2,
     ],
 )
@@ -186,6 +188,52 @@ def test_each_request_is_logged_once_with_its_id(client, log_lines):
     assert line["status"] == 401
     assert line["duration_ms"] >= 0
     assert "secret" not in json.dumps(line)
+
+
+def test_an_unhandled_error_keeps_the_request_id(log_lines, monkeypatch):
+    def explode(user_id):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(supabase_api, "get_user_id", lambda token: USER_ID)
+    monkeypatch.setattr(supabase_api, "delete_account", explode)
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "DELETE",
+        "scheme": "http",
+        "server": ("testserver", 80),
+        "path": "/account/",
+        "raw_path": b"/account/",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"authorization", b"Bearer t"), (b"x-request-id", b"req-500")],
+    }
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    async def serve():
+        # What uvicorn does with an exception the app re-raises.
+        try:
+            await main.app(scope, receive, send)
+        except RuntimeError:
+            logging.getLogger("uvicorn.error").exception("Exception in ASGI app")
+
+    asyncio.run(serve())
+
+    start = sent[0]
+    assert start["status"] == 500
+    assert (b"x-request-id", b"req-500") in [
+        (k.lower(), v) for k, v in start["headers"]
+    ]
+    (error,) = [x for x in log_lines() if x["message"] == "Exception in ASGI app"]
+    assert error["request_id"] == "req-500"
+    assert "RuntimeError: boom" in error["exception"]
 
 
 def test_an_unusable_request_id_is_replaced(client):
