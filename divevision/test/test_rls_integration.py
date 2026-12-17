@@ -85,6 +85,7 @@ def world():
             "user_id": a_id,
             "original_path": path,
             "processed_path": path,
+            "thumbnail_path": path,
             "status": "completed",
             "model_name": "U-Shape",
         }

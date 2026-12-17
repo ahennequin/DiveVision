@@ -86,9 +86,10 @@ _Avoid_: account (fine for the auth record itself, as in "delete my account"), c
 
 **Photo**:
 One upload by a User and everything derived from it: the Original, the Enhanced Image once its
-Enhancement Job succeeds, and its row in the `photos` table (which carries its Photo Status).
+Enhancement Job succeeds (plus a small gallery thumbnail of it, when one could be stored), and its
+row in the `photos` table (which carries its Photo Status).
 Clients can only read their own Photos; every write goes through the backend.
-_Avoid_: image (a Photo has two images), upload (that's the act, not the thing)
+_Avoid_: image (a Photo has several images), upload (that's the act, not the thing)
 
 **Original**:
 The image file a User uploaded, stored unmodified in the `images` bucket — the app's Degraded
