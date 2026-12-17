@@ -31,6 +31,7 @@ from divevision.src.app.enhancement import (
     enhance_image,
     load_model,
 )
+from divevision.src.app.job_keys import requeue_count_key
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +208,7 @@ async def _recover_photo(redis, photo_id: str) -> str | None:
     if await Job(photo_id, redis).status() != JobStatus.not_found:
         return None
 
-    count_key = f"divevision:requeues:{photo_id}"
+    count_key = requeue_count_key(photo_id)
     if int(await redis.get(count_key) or 0) >= MAX_REQUEUES:
         if not await asyncio.to_thread(supabase_api.fail_unfinished_photo, photo_id):
             return None

@@ -268,6 +268,28 @@ def mark_photo_failed(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "failed"})
 
 
+def requeue_failed_photo(photo_id: str, user_id: str) -> bool | None:
+    """Put `user_id`'s `failed` photo back to `pending`, atomically.
+
+    Returns False if no such photo is `failed` (any more), None if the call
+    failed.
+    """
+    try:
+        response = (
+            get_admin_client()
+            .table("photos")
+            .update({"status": "pending"})
+            .eq("id", photo_id)
+            .eq("user_id", user_id)
+            .eq("status", "failed")
+            .execute()
+        )
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return None
+    return bool(response.data)
+
+
 def delete_photo_row(photo_id: str) -> bool:
     try:
         get_admin_client().table("photos").delete().eq("id", photo_id).execute()
