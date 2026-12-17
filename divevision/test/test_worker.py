@@ -22,6 +22,7 @@ from divevision.src.models.u_shape_model import UShapeModelWrapper
 PHOTO_ID = "22222222-2222-2222-2222-222222222222"
 ORIGINAL_PATH = f"user-123/{PHOTO_ID}.jpg"
 PROCESSED_PATH = f"user-123/{PHOTO_ID}.jpg"
+THUMBNAIL_PATH = f"user-123/{PHOTO_ID}_thumb.jpg"
 
 
 class FakeModel:
@@ -61,6 +62,7 @@ def photos(monkeypatch):
                 "status": "pending",
                 "original_path": ORIGINAL_PATH,
                 "processed_path": None,
+                "thumbnail_path": None,
             }
         },
         "objects": {(supabase_api.IMAGES_BUCKET, ORIGINAL_PATH): _image_bytes()},
@@ -97,8 +99,11 @@ def photos(monkeypatch):
     monkeypatch.setattr(
         supabase_api,
         "mark_photo_completed",
-        lambda photo_id, processed_path: update(
-            photo_id, status="completed", processed_path=processed_path
+        lambda photo_id, processed_path, thumbnail_path=None: update(
+            photo_id,
+            status="completed",
+            processed_path=processed_path,
+            thumbnail_path=thumbnail_path,
         ),
     )
     monkeypatch.setattr(
@@ -127,6 +132,44 @@ def test_process_photo_stores_enhanced_jpeg_and_completes(photos):
     assert photos["content_types"][stored] == "image/jpeg"
     assert Image.open(io.BytesIO(photos["objects"][stored])).format == "JPEG"
     assert len(model.inputs) == 1
+
+
+def test_process_photo_stores_a_thumbnail_next_to_the_enhanced_image(photos):
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
+
+    assert photos["rows"][PHOTO_ID]["thumbnail_path"] == THUMBNAIL_PATH
+    stored = (supabase_api.PROCESSED_IMAGES_BUCKET, THUMBNAIL_PATH)
+    assert photos["content_types"][stored] == "image/jpeg"
+    assert Image.open(io.BytesIO(photos["objects"][stored])).format == "JPEG"
+
+
+@pytest.mark.parametrize("fails", ["upload", "make"])
+def test_process_photo_completes_without_a_thumbnail_when_it_cannot_be_stored(
+    photos, monkeypatch, fails
+):
+    if fails == "upload":
+        real_upload = supabase_api.upload_image
+        monkeypatch.setattr(
+            supabase_api,
+            "upload_image",
+            lambda file, bucket, path, *a, **kw: path != THUMBNAIL_PATH
+            and real_upload(file, bucket, path, *a, **kw),
+        )
+    else:
+
+        def broken(enhanced):
+            raise OSError("cannot write")
+
+        monkeypatch.setattr(worker, "make_thumbnail", broken)
+
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
+
+    row = photos["rows"][PHOTO_ID]
+    assert row["processed_path"] == PROCESSED_PATH
+    assert row["thumbnail_path"] is None
+    assert (supabase_api.PROCESSED_IMAGES_BUCKET, THUMBNAIL_PATH) not in photos[
+        "objects"
+    ]
 
 
 def test_process_photo_skips_deleted_photo(photos):
@@ -181,6 +224,9 @@ def test_process_photo_removes_output_when_photo_deleted_mid_job(photos, monkeyp
 
     assert worker.process_photo(FakeModel(), PHOTO_ID) == "skipped"
     assert (supabase_api.PROCESSED_IMAGES_BUCKET, PROCESSED_PATH) not in photos[
+        "objects"
+    ]
+    assert (supabase_api.PROCESSED_IMAGES_BUCKET, THUMBNAIL_PATH) not in photos[
         "objects"
     ]
 
@@ -239,7 +285,7 @@ def test_process_photo_logs_when_last_try_cannot_mark_failed(
 def test_process_photo_keeps_output_when_completion_and_lookup_fail(
     photos, monkeypatch
 ):
-    def completion_fails_then_lookup_fails(photo_id, processed_path):
+    def completion_fails_then_lookup_fails(*args):
         monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
         return False
 
@@ -257,9 +303,7 @@ def test_process_photo_retries_when_completion_fails_then_completes(
     photos, monkeypatch
 ):
     real_mark_completed = supabase_api.mark_photo_completed
-    monkeypatch.setattr(
-        supabase_api, "mark_photo_completed", lambda photo_id, processed_path: False
-    )
+    monkeypatch.setattr(supabase_api, "mark_photo_completed", lambda *args: False)
     model = FakeModel()
 
     with pytest.raises(Retry):
@@ -289,9 +333,7 @@ def _delete_photo_via_api(photos, monkeypatch):
 def test_process_photo_marks_failed_when_completion_fails_on_last_try(
     photos, monkeypatch
 ):
-    monkeypatch.setattr(
-        supabase_api, "mark_photo_completed", lambda photo_id, processed_path: False
-    )
+    monkeypatch.setattr(supabase_api, "mark_photo_completed", lambda *args: False)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES) == "failed"
     assert photos["statuses"] == ["processing", "failed"]
@@ -304,9 +346,7 @@ def test_process_photo_marks_failed_when_completion_fails_on_last_try(
 def test_deleting_photo_during_completion_retry_leaves_no_enhanced_image(
     photos, monkeypatch
 ):
-    monkeypatch.setattr(
-        supabase_api, "mark_photo_completed", lambda photo_id, processed_path: False
-    )
+    monkeypatch.setattr(supabase_api, "mark_photo_completed", lambda *args: False)
     with pytest.raises(Retry):
         worker.process_photo(FakeModel(), PHOTO_ID, 1)
     assert (supabase_api.PROCESSED_IMAGES_BUCKET, PROCESSED_PATH) in photos["objects"]
@@ -690,6 +730,54 @@ def test_enhance_image_output_carries_no_exif_or_gps(image_format):
     assert enhanced.getexif().get_ifd(0x8825) == {}
     assert not {"exif", "xmp", "comment"} & set(enhanced.info)
     assert b"DiveCam" not in out
+
+
+# -- enhancement.make_thumbnail --------------------------------------------------------
+
+
+def _thumbnail(enhanced):
+    return Image.open(io.BytesIO(enhancement.make_thumbnail(enhanced)))
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [
+        ((2048, 1024), (512, 256)),
+        ((1000, 3000), (171, 512)),
+        ((512, 512), (512, 512)),
+        ((300, 200), (300, 200)),  # never scaled up
+    ],
+)
+def test_make_thumbnail_caps_the_long_edge_at_512(size, expected):
+    thumbnail = _thumbnail(_image_bytes(size=size))
+
+    assert thumbnail.format == "JPEG"
+    assert thumbnail.size == expected
+
+
+def test_make_thumbnail_carries_no_exif_or_gps():
+    exif = Image.Exif()
+    exif[0x010F] = "DiveCam"  # Make
+    exif[0x8825] = {1: "N", 2: (43.0, 17.0, 0.0)}  # GPS IFD
+    enhanced = _encode(Image.new("RGB", (800, 600)), exif=exif)
+
+    out = enhancement.make_thumbnail(enhanced)
+
+    thumbnail = Image.open(io.BytesIO(out))
+    assert dict(thumbnail.getexif()) == {}
+    assert not {"exif", "xmp", "comment"} & set(thumbnail.info)
+    assert b"DiveCam" not in out
+
+
+def test_thumbnail_of_enhanced_image_keeps_the_exif_orientation_applied():
+    stored = Image.new("RGB", (1024, 512))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90° clockwise to display
+
+    enhanced = enhancement.enhance_image(FakeModel(), _encode(stored, exif=exif))
+    thumbnail = _thumbnail(enhanced)
+
+    assert thumbnail.size == (256, 512)  # portrait, like the Enhanced Image
 
 
 def test_enhance_image_applies_exif_orientation():

@@ -27,6 +27,11 @@ def processed_path_for(original_path: str) -> str:
     return f"{original_path.rsplit('.', 1)[0]}.{ENHANCED_EXTENSION}"
 
 
+def thumbnail_path_for(original_path: str) -> str:
+    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_thumb.jpg`."""
+    return f"{original_path.rsplit('.', 1)[0]}_thumb.{ENHANCED_EXTENSION}"
+
+
 # PostgREST's `max_rows` (supabase/config.toml) and Storage's per-request
 # remove limit are both 1000.
 _PAGE_SIZE = 1000
@@ -135,15 +140,17 @@ def delete_images(bucket: str, paths: list[str]) -> bool:
 
 
 def _delete_photo_objects(photos: list[dict]) -> None:
-    """Best-effort removal of the original and enhanced objects of `photos`.
+    """Best-effort removal of the original, enhanced and thumbnail objects of `photos`.
 
-    The enhanced object is also removed at its derived path, since the worker
-    uploads it before `processed_path` is recorded on the row.
+    The enhanced and thumbnail objects are also removed at their derived paths,
+    since the worker uploads them before their paths are recorded on the row.
     """
     originals = [p["original_path"] for p in photos if p["original_path"]]
     delete_images(IMAGES_BUCKET, originals)
     processed = {processed_path_for(path) for path in originals}
     processed.update(p["processed_path"] for p in photos if p["processed_path"])
+    processed.update(thumbnail_path_for(path) for path in originals)
+    processed.update(p["thumbnail_path"] for p in photos if p.get("thumbnail_path"))
     delete_images(PROCESSED_IMAGES_BUCKET, sorted(processed))
 
 
@@ -260,9 +267,16 @@ def mark_photo_processing(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "processing"})
 
 
-def mark_photo_completed(photo_id: str, processed_path: str) -> bool:
+def mark_photo_completed(
+    photo_id: str, processed_path: str, thumbnail_path: str | None = None
+) -> bool:
     return _update_photo(
-        photo_id, {"status": "completed", "processed_path": processed_path}
+        photo_id,
+        {
+            "status": "completed",
+            "processed_path": processed_path,
+            "thumbnail_path": thumbnail_path,
+        },
     )
 
 
@@ -333,7 +347,7 @@ def delete_account(user_id: str) -> bool:
         while True:
             page = (
                 client.table("photos")
-                .select("original_path, processed_path")
+                .select("original_path, processed_path, thumbnail_path")
                 .eq("user_id", user_id)
                 .order("id")
                 .range(len(photos), len(photos) + _PAGE_SIZE - 1)

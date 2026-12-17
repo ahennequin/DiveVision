@@ -274,8 +274,34 @@ def test_mark_photo_completed(mock_admin_client):
     update = _update_call(mock_admin_client, [{"id": "photo-1"}])
     assert supabase_api.mark_photo_completed("photo-1", "user-123/a.png") is True
     update.assert_called_once_with(
-        {"status": "completed", "processed_path": "user-123/a.png"}
+        {
+            "status": "completed",
+            "processed_path": "user-123/a.png",
+            "thumbnail_path": None,
+        }
     )
+
+
+def test_mark_photo_completed_records_the_thumbnail_path(mock_admin_client):
+    update = _update_call(mock_admin_client, [{"id": "photo-1"}])
+    assert (
+        supabase_api.mark_photo_completed(
+            "photo-1", "user-123/a.jpg", "user-123/a_thumb.jpg"
+        )
+        is True
+    )
+    update.assert_called_once_with(
+        {
+            "status": "completed",
+            "processed_path": "user-123/a.jpg",
+            "thumbnail_path": "user-123/a_thumb.jpg",
+        }
+    )
+
+
+@pytest.mark.parametrize("original", ["user-123/a.jpg", "user-123/a.png"])
+def test_thumbnails_are_stored_next_to_the_enhanced_image(original):
+    assert supabase_api.thumbnail_path_for(original) == "user-123/a_thumb.jpg"
 
 
 def test_mark_photo_completed_false_when_row_gone(mock_admin_client):
@@ -315,6 +341,7 @@ def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
             "id": photo_id,
             "original_path": "user-123/a.jpg",
             "processed_path": "user-123/a.png",
+            "thumbnail_path": "user-123/a_thumb.jpg",
         },
     )
     calls = []
@@ -334,7 +361,10 @@ def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
     assert calls == [
         ("row", "photo-1"),
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
-        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg", "user-123/a.png"]),
+        (
+            supabase_api.PROCESSED_IMAGES_BUCKET,
+            ["user-123/a.jpg", "user-123/a.png", "user-123/a_thumb.jpg"],
+        ),
     ]
 
 
@@ -383,7 +413,10 @@ def test_delete_photo_removes_enhanced_image_without_processed_path(
 
     assert deleted == [
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
-        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg"]),
+        (
+            supabase_api.PROCESSED_IMAGES_BUCKET,
+            ["user-123/a.jpg", "user-123/a_thumb.jpg"],
+        ),
     ]
 
 
@@ -444,8 +477,11 @@ def test_delete_account_removes_photos_and_auth_user(mock_admin_client, monkeypa
             [
                 "user-123/a.jpg",
                 "user-123/a.png",
+                "user-123/a_thumb.jpg",
                 "user-123/b.jpg",
+                "user-123/b_thumb.jpg",
                 "user-123/c.jpg",
+                "user-123/c_thumb.jpg",
             ],
         ),
     ]

@@ -21,6 +21,9 @@ ENHANCED_EXTENSION = "jpg"
 # Longest side of the Enhanced Image; a larger Original is scaled down to it.
 MAX_LONG_EDGE = 4096
 JPEG_QUALITY = 90
+# Longest side of the thumbnail the gallery shows in place of the Enhanced Image.
+THUMBNAIL_LONG_EDGE = 512
+THUMBNAIL_QUALITY = 80
 
 
 def load_model() -> "AbstractModel":
@@ -80,4 +83,22 @@ def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
     _transfer_residual(model, degraded).save(
         buffer, "JPEG", quality=JPEG_QUALITY, icc_profile=icc_profile
     )
+    return buffer.getvalue()
+
+
+def make_thumbnail(enhanced: bytes) -> bytes:
+    """Return a small JPEG copy of the Enhanced Image `enhanced`, for the gallery.
+
+    Made from the Enhanced Image, which already has the Original's orientation
+    applied and no EXIF, so the thumbnail matches it and carries no metadata
+    either. Only ever scales down: a smaller image keeps its size.
+    """
+    with Image.open(io.BytesIO(enhanced)) as image:
+        thumbnail = image.convert("RGB")
+        icc_profile = image.info.get("icc_profile")
+    thumbnail.thumbnail(
+        (THUMBNAIL_LONG_EDGE, THUMBNAIL_LONG_EDGE), Image.Resampling.LANCZOS
+    )
+    buffer = io.BytesIO()
+    thumbnail.save(buffer, "JPEG", quality=THUMBNAIL_QUALITY, icc_profile=icc_profile)
     return buffer.getvalue()
