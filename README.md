@@ -120,7 +120,7 @@ Or directly, with a Redis server reachable at `REDIS_URL`:
 
 ```
 poetry run fastapi dev divevision/src/app/main.py
-poetry run arq divevision.src.app.worker.WorkerSettings
+poetry run arq divevision.src.app.worker.WorkerSettings --custom-log-dict divevision.src.app.observability.ARQ_LOG_CONFIG
 ```
 
 `GET /healthz` answers `200` whenever the API process is up. `GET /readyz` also checks that
@@ -139,8 +139,34 @@ photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothi
 `Retry-After` for the daily limit. Deleting a photo frees room under the cap but does not give
 a daily upload back. See `docs/adr/0003-per-user-upload-quota.md`.
 
+### Logs and error reporting
+
+The API and the worker log one JSON object per line to stderr (`time`, `level`, `service`,
+`logger`, `message`). Lines from a request carry `request_id` (also returned as the
+`X-Request-ID` response header); lines from a job carry `job_id`, which is the photo id, as
+does the API's `job_queued` line. The numbers to watch come from the `event` field:
+
+| Number | Where |
+|---|---|
+| Queue depth (waiting, deferred or running jobs) | `queue_depth` on `event=queue_depth`, logged by each worker every minute |
+| Job duration | `duration_ms` on `event=job_finished` (one per attempt; filter `job=enhance_photo`) |
+| Failed jobs | count of `event=job_finished` with `outcome` `failed`, `error` or `cancelled`, plus `event=photo_failed` (photos the sweep gave up on) |
+
+`cancelled` also covers a job interrupted by a worker restart, which arq runs again.
+
+Errors are reported to Sentry only when `SENTRY_DSN` is set (`SENTRY_ENVIRONMENT` and
+`SENTRY_RELEASE` are optional). Use hosted Sentry's free tier with a project in the **EU
+region**; moving to a self-hosted GlitchTip only means changing the DSN. Reports are scrubbed
+before they leave the process: no request headers, cookies, bodies or query strings, no local
+variables, emails or tokens, and the Supabase user id is **omitted** (not hashed). Keep the
+project's server-side data scrubbing on too. The logs themselves stay on the host and are not
+scrubbed this way.
+
 ### Deployment notes
 
+- **Owner action at deployment:** point an external uptime check (any hosted monitor) at
+  `https://<api host>/healthz`, so an outage is noticed even when the host is down.
+- **Owner action at deployment:** create the Sentry project (EU region) and set `SENTRY_DSN`.
 - The reverse proxy in front of the API **must enforce a request body limit**. The API rejects
   photos over 25 MiB (`MAX_UPLOAD_BYTES`), but only after the whole multipart body has been
   received and spooled, so it does not protect against huge requests. Set the proxy limit
