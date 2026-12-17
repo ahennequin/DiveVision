@@ -1,3 +1,4 @@
+import hashlib
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,8 @@ class AbstractModel(ABC, Module):
     """Abstract class for all Enhancement Models."""
 
     name: str
+    # Expected sha256 of the file at `checkpoint_path`; `None` skips the check.
+    checkpoint_sha256: str | None = None
 
     def __init_subclass__(cls):
         # Register subclasses in the global registry when they are defined
@@ -43,10 +46,16 @@ class AbstractModel(ABC, Module):
         self.model_implementation.to(device)
         if self.checkpoint_path is None:
             return
-        self.model_implementation.load_state_dict(
-            torch.load(
-                Path(self.checkpoint_path).resolve(),
-                weights_only=True,
-                map_location=device,
-            )
-        )
+        # Hash and load through one handle, so the file read is the file verified.
+        with Path(self.checkpoint_path).open("rb") as file:
+            if self.checkpoint_sha256 is not None:
+                actual = hashlib.file_digest(file, "sha256").hexdigest()
+                if actual != self.checkpoint_sha256:
+                    raise ValueError(
+                        f"{self.name} checkpoint at {self.checkpoint_path} has sha256 "
+                        f"{actual}, expected {self.checkpoint_sha256}. Delete it and "
+                        "download it again with `./download_resources.sh`."
+                    )
+                file.seek(0)
+            state_dict = torch.load(file, weights_only=True, map_location=device)
+        self.model_implementation.load_state_dict(state_dict)

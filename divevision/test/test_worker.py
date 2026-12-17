@@ -16,6 +16,8 @@ from PIL import Image, ImageCms
 
 import supabase
 from divevision.src.app import enhancement, supabase_api, worker
+from divevision.src.models import AbstractModel
+from divevision.src.models.u_shape_model import UShapeModelWrapper
 
 PHOTO_ID = "22222222-2222-2222-2222-222222222222"
 ORIGINAL_PATH = f"user-123/{PHOTO_ID}.jpg"
@@ -347,6 +349,26 @@ def test_enhance_photo_job_uses_model_loaded_at_startup(photos, monkeypatch):
     asyncio.run(worker.startup(ctx))
     assert asyncio.run(worker.enhance_photo(ctx, PHOTO_ID)) == "completed"
     assert len(model.inputs) == 1
+
+
+@pytest.mark.parametrize(
+    "content, error", [(None, FileNotFoundError), (b"tampered", ValueError)]
+)
+def test_worker_fails_at_startup_without_the_real_checkpoint(
+    tmp_path, monkeypatch, content, error
+):
+    checkpoint = tmp_path / "weights.pth"
+    if content is not None:
+        checkpoint.write_bytes(content)
+    monkeypatch.setattr(
+        AbstractModel,
+        "get_model",
+        lambda name: UShapeModelWrapper(checkpoint_path=str(checkpoint)),
+    )
+
+    assert worker.WorkerSettings.on_startup is worker.startup
+    with pytest.raises(error):
+        asyncio.run(worker.startup({}))
 
 
 def test_enhance_photo_job_gives_up_on_last_try(photos, monkeypatch):

@@ -1,28 +1,51 @@
 #!/bin/bash -x
+set -euo pipefail
+
+# Download $1 to $2, and keep it only if its sha256 is $3.
+function download_verified () {
+    local url=$1 destination=$2 expected=$3 actual
+    local partial="$destination.part"
+
+    mkdir -p "$(dirname "$destination")"
+    if ! wget -O "$partial" "$url"; then
+        rm -f "$partial"
+        echo "Download failed: $url" >&2
+        return 1
+    fi
+    actual=$(sha256sum "$partial" | cut -d ' ' -f 1)
+    if [[ "$actual" != "$expected" ]]; then
+        rm -f "$partial"
+        echo "Checksum mismatch for $url: got $actual, expected $expected. File deleted." >&2
+        return 1
+    fi
+    mv "$partial" "$destination"
+}
 
 function download_u_shape_transformer_resources () {
-    # Model weights
-    poetry run gdown https://drive.google.com/uc?id=19a_kDJTT5S96kzwQntEMhSxAPYw4xY2P&confirm=t&uuid=842247f7-f938-4a3b-ad82-b079874e470c
-    wait # Wait for poetry process to finish before unziping data
-
-    # Unzip data to destination folder
-    unzip saved_models.zip -d divevision/models/UShapeTransformer/
-
-    # Clean up
-    rm saved_models.zip
-
-    # The served weights: the above with re-estimated BatchNorm statistics
-    # (regenerate with `python -m divevision.src.recalibrate_u_shape`)
-    wget -O divevision/models/UShapeTransformer/saved_models/G/generator_795_bn_recalibrated.pth https://github.com/ahennequin/DiveVision/releases/download/ushape-bn-recalibrated-v1/generator_795_bn_recalibrated.pth
+    # The served weights: the upstream checkpoint with re-estimated BatchNorm statistics.
+    # The checksum is CHECKPOINT_SHA256 in divevision/src/models/u_shape_model.py.
+    download_verified \
+        https://github.com/ahennequin/DiveVision/releases/download/ushape-bn-recalibrated-v1/generator_795_bn_recalibrated.pth \
+        divevision/models/UShapeTransformer/saved_models/G/generator_795_bn_recalibrated.pth \
+        a5c24c29388f27c90940b47600d07d1c6ee06c9586faae53f6853f0d8fd38eb9
 }
 
 function download_cevae_resources () {
     # Metrics parameters
-    wget -P divevision/models/CEVAE/metrics/ https://raw.githubusercontent.com/xinntao/EDVR/master/basicsr/metrics/niqe_pris_params.npz
-    
+    download_verified \
+        https://raw.githubusercontent.com/xinntao/EDVR/master/basicsr/metrics/niqe_pris_params.npz \
+        divevision/models/CEVAE/metrics/niqe_pris_params.npz \
+        2a7c182a68c9e7f1b2e2e5ec723279d6f65d912b6fcaf37eb2bf03d7367c4296
+
     # Model weights
-    wget -O divevision/models/CEVAE/lsui-cevae-epoch119.ckpt https://github.com/ahennequin/DiveVision/releases/download/cevae-checkpoint-v1/lsui-cevae-epoch119.ckpt &
+    download_verified \
+        https://github.com/ahennequin/DiveVision/releases/download/cevae-checkpoint-v1/lsui-cevae-epoch119.ckpt \
+        divevision/models/CEVAE/lsui-cevae-epoch119.ckpt \
+        8124eb58d8f0259649ddf25b013d18e4acf9c1a2e830a9a0aee9055c65543d18
 }
 
-download_u_shape_transformer_resources
-download_cevae_resources
+# Sourcing the script only defines the functions (used by the tests).
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    download_u_shape_transformer_resources
+    download_cevae_resources
+fi

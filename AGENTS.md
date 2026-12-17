@@ -46,8 +46,8 @@ DiveVision has two current strands of work — see `README.md` for the full pict
   those must be obtained manually (see README's Installation section for expected paths).
 - The CE-VAE checkpoint (`lsui-cevae-epoch119.ckpt`) is fetched from a GitHub Release asset
   (`cevae-checkpoint-v1` tag on this repo) rather than the old, dead Google Drive link. If it
-  ever needs re-hosting, upload a new asset via `gh release upload` and update the URL in
-  `download_cevae_resources`.
+  ever needs re-hosting, upload a new asset via `gh release upload` and update the URL (and, if the file
+  changed, the sha256) in `download_cevae_resources`.
 
 ## Supabase: two separate projects
 

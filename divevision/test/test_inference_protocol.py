@@ -7,6 +7,7 @@ skips without it; point `DIVEVISION_U_SHAPE_CHECKPOINT` at a copy kept
 outside the default path.
 """
 
+import hashlib
 import io
 import os
 import pickle
@@ -23,7 +24,11 @@ from skimage.metrics import peak_signal_noise_ratio
 from divevision.src import recalibrate_u_shape, test as benchmark
 from divevision.src.app.enhancement import enhance_image
 from divevision.src.metrics.abstract_metric import AbstractMetric
-from divevision.src.models.u_shape_model import CHECKPOINT_PATH, UShapeModelWrapper
+from divevision.src.models.u_shape_model import (
+    CHECKPOINT_PATH,
+    CHECKPOINT_SHA256,
+    UShapeModelWrapper,
+)
 
 RESOURCES = Path(__file__).parent / "resources"
 SERVED_CHECKPOINT = Path(
@@ -122,7 +127,9 @@ def test_checkpoint_is_loaded_with_weights_only(tmp_path):
     torch.save({"payload": _Payload()}, checkpoint)
 
     with pytest.raises(pickle.UnpicklingError):
-        UShapeModelWrapper(checkpoint_path=str(checkpoint))
+        UShapeModelWrapper(
+            checkpoint_path=str(checkpoint), checkpoint_sha256=_sha256(checkpoint)
+        )
 
 
 def test_a_missing_checkpoint_is_an_error_not_random_weights(tmp_path):
@@ -132,6 +139,38 @@ def test_a_missing_checkpoint_is_an_error_not_random_weights(tmp_path):
         UShapeModelWrapper(checkpoint_path=str(missing))
 
     assert str(missing) in str(error.value)
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_a_checkpoint_with_the_wrong_hash_is_refused(tmp_path):
+    checkpoint = tmp_path / "generator_795_bn_recalibrated.pth"
+    checkpoint.write_bytes(b"not the served weights")
+
+    with pytest.raises(ValueError, match="download_resources.sh") as error:
+        UShapeModelWrapper(checkpoint_path=str(checkpoint))
+
+    message = str(error.value)
+    assert str(checkpoint) in message
+    assert _sha256(checkpoint) in message
+    assert CHECKPOINT_SHA256 in message
+
+
+def test_a_checkpoint_with_the_expected_hash_is_loaded(tmp_path):
+    expected = torch.nn.Linear(2, 2)
+    checkpoint = tmp_path / "small.pth"
+    torch.save(expected.state_dict(), checkpoint)
+    model = UShapeModelWrapper(checkpoint_path=None)
+    # A tiny stand-in for the network, so the fake file stays small.
+    model.model_implementation = torch.nn.Linear(2, 2)
+    model.checkpoint_path = str(checkpoint)
+    model.checkpoint_sha256 = _sha256(checkpoint)
+
+    model.load_checkpoint(torch.device("cpu"))
+
+    torch.testing.assert_close(model.model_implementation.weight, expected.weight)
 
 
 def test_recalibrate_rebuilds_batch_norm_statistics_and_leaves_eval_mode():
