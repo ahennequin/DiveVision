@@ -7,30 +7,40 @@ from unittest.mock import AsyncMock, MagicMock
 
 import arq.worker
 import httpx
+import numpy as np
 import pytest
+import torch
 from arq.jobs import JobStatus
 from arq.worker import Retry, Worker, check_health, get_kwargs
-from PIL import Image
+from PIL import Image, ImageCms
 
 import supabase
 from divevision.src.app import enhancement, supabase_api, worker
 
 PHOTO_ID = "22222222-2222-2222-2222-222222222222"
 ORIGINAL_PATH = f"user-123/{PHOTO_ID}.jpg"
-PROCESSED_PATH = f"user-123/{PHOTO_ID}.png"
+PROCESSED_PATH = f"user-123/{PHOTO_ID}.jpg"
 
 
 class FakeModel:
-    """Stands in for the U-Shape model: returns its (RGB) input unchanged."""
+    """Stands in for the U-Shape model: adds `change` to an 8x8 copy of its input."""
 
     name = "U-Shape"
 
-    def __init__(self):
+    def __init__(self, change=0.0):
+        self.change = change
         self.inputs = []
 
-    def predict(self, image):
+    def preprocessing(self, image):
         self.inputs.append(image)
-        return [image]
+        small = np.array(image.resize((8, 8)), dtype=np.float32) / 255
+        return torch.from_numpy(small).permute(2, 0, 1)
+
+    def forward(self, preprocessed_image):
+        return preprocessed_image[None] + self.change
+
+    def normalize_output(self, model_output):
+        return model_output
 
 
 def _image_bytes(mode="RGB", image_format="JPEG", size=(8, 4)):
@@ -53,6 +63,7 @@ def photos(monkeypatch):
         },
         "objects": {(supabase_api.IMAGES_BUCKET, ORIGINAL_PATH): _image_bytes()},
         "statuses": [],
+        "content_types": {},
     }
 
     def update(photo_id, **values):
@@ -65,6 +76,7 @@ def photos(monkeypatch):
 
     def upload(file, bucket, path, content_type, upsert=False):
         state["objects"][(bucket, path)] = file
+        state["content_types"][(bucket, path)] = content_type
         return True
 
     def delete(bucket, paths):
@@ -102,15 +114,16 @@ def photos(monkeypatch):
     return state
 
 
-def test_process_photo_stores_enhanced_png_and_completes(photos):
+def test_process_photo_stores_enhanced_jpeg_and_completes(photos):
     model = FakeModel()
 
     assert worker.process_photo(model, PHOTO_ID) == "completed"
 
     assert photos["statuses"] == ["processing", "completed"]
     assert photos["rows"][PHOTO_ID]["processed_path"] == PROCESSED_PATH
-    enhanced = photos["objects"][(supabase_api.PROCESSED_IMAGES_BUCKET, PROCESSED_PATH)]
-    assert Image.open(io.BytesIO(enhanced)).format == "PNG"
+    stored = (supabase_api.PROCESSED_IMAGES_BUCKET, PROCESSED_PATH)
+    assert photos["content_types"][stored] == "image/jpeg"
+    assert Image.open(io.BytesIO(photos["objects"][stored])).format == "JPEG"
     assert len(model.inputs) == 1
 
 
@@ -610,27 +623,117 @@ def test_worker_settings_register_the_job():
 # -- enhancement.enhance_image ---------------------------------------------------------
 
 
-def test_enhance_image_returns_png_bytes():
-    out = enhancement.enhance_image(FakeModel(), _image_bytes())
-    assert Image.open(io.BytesIO(out)).format == "PNG"
+def _encode(image, image_format="JPEG", **options):
+    buffer = io.BytesIO()
+    image.save(buffer, image_format, **options)
+    return buffer.getvalue()
+
+
+def _enhance(original, model=None):
+    out = enhancement.enhance_image(model or FakeModel(), original)
+    return Image.open(io.BytesIO(out))
+
+
+@pytest.mark.parametrize("image_format", ["JPEG", "PNG"])
+@pytest.mark.parametrize("size", [(8, 4), (640, 360), (301, 1000)])
+def test_enhance_image_returns_a_jpeg_of_the_input_size(size, image_format):
+    enhanced = _enhance(_image_bytes(size=size, image_format=image_format))
+
+    assert enhanced.format == "JPEG"
+    assert enhanced.size == size
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [((400, 200), (100, 50)), ((200, 400), (50, 100)), ((100, 80), (100, 80))],
+)
+def test_enhance_image_caps_the_long_edge(monkeypatch, size, expected):
+    monkeypatch.setattr(enhancement, "MAX_LONG_EDGE", 100)
+
+    assert _enhance(_image_bytes(size=size)).size == expected
+
+
+@pytest.mark.parametrize("image_format", ["JPEG", "PNG"])
+def test_enhance_image_output_carries_no_exif_or_gps(image_format):
+    exif = Image.Exif()
+    exif[0x010F] = "DiveCam"  # Make
+    exif[0x8825] = {1: "N", 2: (43.0, 17.0, 0.0)}  # GPS IFD
+    original = _encode(Image.new("RGB", (8, 4)), image_format, exif=exif)
+    assert Image.open(io.BytesIO(original)).getexif().get_ifd(0x8825)
+
+    out = enhancement.enhance_image(FakeModel(), original)
+
+    enhanced = Image.open(io.BytesIO(out))
+    assert dict(enhanced.getexif()) == {}
+    assert enhanced.getexif().get_ifd(0x8825) == {}
+    assert not {"exif", "xmp", "comment"} & set(enhanced.info)
+    assert b"DiveCam" not in out
+
+
+def test_enhance_image_applies_exif_orientation():
+    stored = Image.new("RGB", (64, 32))
+    stored.paste((255, 0, 0), (0, 0, 32, 32))  # left half red, as stored
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90° clockwise to display
+    model = FakeModel()
+
+    enhanced = _enhance(_encode(stored, exif=exif), model)
+
+    assert model.inputs[0].size == enhanced.size == (32, 64)
+    top, bottom = enhanced.getpixel((16, 8)), enhanced.getpixel((16, 56))
+    assert top[0] > 240 and bottom[0] < 15  # the red half is now on top
+
+
+def test_enhance_image_applies_the_models_colour_change():
+    original = _encode(Image.new("RGB", (64, 48), (60, 90, 120)), "PNG")
+
+    enhanced = _enhance(original, FakeModel(change=0.2))
+
+    pixels = np.asarray(enhanced, dtype=float)
+    np.testing.assert_allclose(
+        pixels, np.broadcast_to([111, 141, 171], pixels.shape), atol=2
+    )
+
+
+@pytest.mark.parametrize("change", [0.0, 0.2])
+def test_residual_transfer_keeps_the_originals_detail(change):
+    pixels = np.random.default_rng(0).integers(0, 256, (48, 64, 3), dtype=np.uint8)
+
+    enhanced = enhancement._transfer_residual(
+        FakeModel(change), Image.fromarray(pixels)
+    )
+
+    expected = np.clip(np.rint(pixels + change * 255), 0, 255)
+    np.testing.assert_allclose(np.asarray(enhanced, dtype=float), expected, atol=1)
+
+
+def test_enhance_image_uses_the_jpeg_quality_setting(monkeypatch):
+    noise = np.random.default_rng(0).integers(0, 256, (64, 64, 3), dtype=np.uint8)
+    original = _encode(Image.fromarray(noise), "PNG")
+
+    sizes = []
+    for quality in (30, 95):
+        monkeypatch.setattr(enhancement, "JPEG_QUALITY", quality)
+        sizes.append(len(enhancement.enhance_image(FakeModel(), original)))
+
+    assert sizes[0] < sizes[1]
+
+
+@pytest.mark.parametrize("mode, kept", [("RGB", True), ("RGBA", True), ("L", False)])
+def test_enhance_image_keeps_only_an_rgb_colour_profile(mode, kept):
+    # Stands in for a camera's wide-gamut profile; only its bytes matter here.
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    original = _encode(Image.new(mode, (8, 4)), "PNG", icc_profile=profile)
+
+    enhanced = _enhance(original)
+
+    assert enhanced.info.get("icc_profile") == (profile if kept else None)
 
 
 def test_enhance_image_feeds_model_rgb_for_rgba_png():
     model = FakeModel()
     enhancement.enhance_image(model, _image_bytes(mode="RGBA", image_format="PNG"))
     assert model.inputs[0].mode == "RGB"
-
-
-def test_enhance_image_applies_exif_orientation():
-    buffer = io.BytesIO()
-    exif = Image.Exif()
-    exif[0x0112] = 6  # Orientation: rotate 90° clockwise to display
-    Image.new("RGB", (8, 4)).save(buffer, "JPEG", exif=exif)
-    model = FakeModel()
-
-    enhancement.enhance_image(model, buffer.getvalue())
-
-    assert model.inputs[0].size == (4, 8)
 
 
 def test_model_name_matches_u_shape_wrapper():

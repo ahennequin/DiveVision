@@ -58,6 +58,27 @@ def test_output_does_not_depend_on_the_rest_of_the_batch(model):
     torch.testing.assert_close(batched[:1], alone, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.parametrize("orientation, size", [(1, (640, 360)), (6, (360, 640))])
+def test_enhanced_image_has_the_originals_size(model, orientation, size):
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    buffer = io.BytesIO()
+    Image.open(io.BytesIO(_sample(19))).save(buffer, "JPEG", exif=exif)
+
+    enhanced = Image.open(io.BytesIO(enhance_image(model, buffer.getvalue())))
+
+    assert enhanced.size == size
+
+
+def test_predict_returns_the_models_input_size(model):
+    image = Image.open(io.BytesIO(_sample(19))).convert("RGB")
+
+    (enhanced,) = model.predict(image)
+
+    assert image.size == (640, 360)
+    assert enhanced.size == (256, 256)
+
+
 def test_predict_does_not_track_gradients(model):
     assert torch.is_grad_enabled()
     seen = []
@@ -196,12 +217,13 @@ def served_model():
     return UShapeModelWrapper(checkpoint_path=str(SERVED_CHECKPOINT))
 
 
-# Measured: 19 -> 22.24 dB (untouched 13.27), 1226 -> 25.46 dB (untouched 15.89).
-# The floors also fail on training mode or on clipping instead of min-max.
-@pytest.mark.parametrize("number, floor_db", [(19, 21.7), (1226, 24.9)])
+# Measured at 640x360 on the served JPEG: 19 -> 22.17 dB (untouched 13.24),
+# 1226 -> 24.80 dB (untouched 15.80). The floors also fail on training mode or on
+# clipping instead of min-max.
+@pytest.mark.parametrize("number, floor_db", [(19, 21.6), (1226, 24.3)])
 def test_psnr_floor_on_the_bundled_lsui_samples(served_model, number, floor_db):
     reference = Image.open(RESOURCES / f"lsui_reference_{number}.jpg").convert("RGB")
-    expected = served_model.preprocessing(reference).permute(1, 2, 0).numpy()
+    expected = np.asarray(reference, dtype=np.float32) / 255
 
     enhanced = Image.open(
         io.BytesIO(enhance_image(served_model, _sample(number)))

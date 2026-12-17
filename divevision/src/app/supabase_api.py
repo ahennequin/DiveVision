@@ -8,6 +8,8 @@ import storage3
 import supabase
 from dotenv import load_dotenv
 
+from divevision.src.app.enhancement import ENHANCED_EXTENSION
+
 logger = logging.getLogger(__name__)
 
 load_dotenv()
@@ -21,8 +23,8 @@ PROCESSED_IMAGES_BUCKET = "processedimages"
 
 
 def processed_path_for(original_path: str) -> str:
-    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>.png`."""
-    return original_path.rsplit(".", 1)[0] + ".png"
+    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>.jpg`."""
+    return f"{original_path.rsplit('.', 1)[0]}.{ENHANCED_EXTENSION}"
 
 
 # PostgREST's `max_rows` (supabase/config.toml) and Storage's per-request

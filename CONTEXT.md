@@ -24,7 +24,8 @@ Enhanced Image (e.g. LSUI's `GT/`, UIEB's `reference-890/`).
 _Avoid_: GT, ground truth, label, target
 
 **Enhanced Image**:
-The image an Enhancement Model produces by running its predict step on a Degraded Image.
+The image an Enhancement Model produces by running its predict step on a Degraded Image. The app's
+is at the Original's resolution: the Original plus the change the model made to a small copy of it.
 _Avoid_: output image, restored image, prediction
 
 ### Models

@@ -84,20 +84,12 @@ class UShapeModelWrapper(AbstractModel):
 
     @torch.no_grad()
     def predict(self, degraded_image: Image) -> list[Image]:
-        """We redefine the predict function, because the Model Implementation only accepts 256x256 pixels images. We want to resize back to the original image size."""
-        # Preprocess the Degraded Image
-        preprocessed_image = self.preprocessing(degraded_image)
-        model_output = self.forward(preprocessed_image)
-        # Resize the model output to the original input size
-        resized_output = transforms.Resize(
-            tuple(
-                preprocessed_image.shape[1:]
-            ),  # Retrieve the size of the image by removing batch size
-            interpolation=transforms.InterpolationMode.BILINEAR,
-            antialias=True,
-        )(model_output)
-        # Postprocess the resized output into an Enhanced Image
-        return self.postprocessing(resized_output)
+        """Enhanced Image(s) at the model's 256x256 input size, not the input's.
+
+        The Model Implementation only accepts that size. The app restores the
+        Original's resolution itself (`app/enhancement.py`).
+        """
+        return super().predict(degraded_image)
 
     def forward(self, preprocessed_image: torch.Tensor) -> torch.Tensor:
         # Check if the input has a batch dimension (N) and add it if not

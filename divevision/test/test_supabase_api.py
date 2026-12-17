@@ -301,6 +301,12 @@ def test_mark_photo_failed_transport_error(mock_admin_client):
     assert supabase_api.mark_photo_failed("photo-1") is False
 
 
+@pytest.mark.parametrize("original", ["user-123/a.jpg", "user-123/a.png"])
+def test_enhanced_images_are_stored_as_jpg(original):
+    assert supabase_api.processed_path_for(original) == "user-123/a.jpg"
+
+
+# The row's `processed_path` is a PNG here: Photos enhanced before JPEG output.
 def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
     monkeypatch.setattr(
         supabase_api,
@@ -328,7 +334,7 @@ def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
     assert calls == [
         ("row", "photo-1"),
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
-        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.png"]),
+        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg", "user-123/a.png"]),
     ]
 
 
@@ -377,7 +383,7 @@ def test_delete_photo_removes_enhanced_image_without_processed_path(
 
     assert deleted == [
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
-        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.png"]),
+        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg"]),
     ]
 
 
@@ -435,7 +441,12 @@ def test_delete_account_removes_photos_and_auth_user(mock_admin_client, monkeypa
         ),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            ["user-123/a.png", "user-123/b.png", "user-123/c.png"],
+            [
+                "user-123/a.jpg",
+                "user-123/a.png",
+                "user-123/b.jpg",
+                "user-123/c.jpg",
+            ],
         ),
     ]
 
