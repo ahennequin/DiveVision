@@ -22,9 +22,9 @@ IMAGES_BUCKET = "images"
 PROCESSED_IMAGES_BUCKET = "processedimages"
 
 
-def processed_path_for(original_path: str, extension: str = ENHANCED_EXTENSION) -> str:
+def processed_path_for(original_path: str) -> str:
     """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>.jpg`."""
-    return f"{original_path.rsplit('.', 1)[0]}.{extension}"
+    return f"{original_path.rsplit('.', 1)[0]}.{ENHANCED_EXTENSION}"
 
 
 # PostgREST's `max_rows` (supabase/config.toml) and Storage's per-request
@@ -138,13 +138,11 @@ def _delete_photo_objects(photos: list[dict]) -> None:
     """Best-effort removal of the original and enhanced objects of `photos`.
 
     The enhanced object is also removed at its derived path, since the worker
-    uploads it before `processed_path` is recorded on the row. That includes
-    `.png`, the format of Enhanced Images before they became JPEG.
+    uploads it before `processed_path` is recorded on the row.
     """
     originals = [p["original_path"] for p in photos if p["original_path"]]
     delete_images(IMAGES_BUCKET, originals)
     processed = {processed_path_for(path) for path in originals}
-    processed.update(processed_path_for(path, "png") for path in originals)
     processed.update(p["processed_path"] for p in photos if p["processed_path"])
     delete_images(PROCESSED_IMAGES_BUCKET, sorted(processed))
 

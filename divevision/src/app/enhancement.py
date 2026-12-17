@@ -6,7 +6,6 @@ which imports `MODEL_NAME` from here, never pulls in PyTorch or loads weights.
 """
 
 import io
-import os
 from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
@@ -20,8 +19,8 @@ MODEL_NAME = "U-Shape"
 ENHANCED_CONTENT_TYPE = "image/jpeg"
 ENHANCED_EXTENSION = "jpg"
 # Longest side of the Enhanced Image; a larger Original is scaled down to it.
-MAX_LONG_EDGE = int(os.environ.get("ENHANCED_MAX_LONG_EDGE", "4096"))
-JPEG_QUALITY = int(os.environ.get("ENHANCED_JPEG_QUALITY", "90"))
+MAX_LONG_EDGE = 4096
+JPEG_QUALITY = 90
 
 
 def load_model() -> "AbstractModel":

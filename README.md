@@ -134,9 +134,8 @@ the worker then sets the photo's `photos.status` to `completed` (with `processed
 `processedimages` bucket) or `failed`.
 
 The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
-without any of its EXIF, GPS included. An Original whose long edge exceeds
-`ENHANCED_MAX_LONG_EDGE` pixels (default 4096) is scaled down to it, and `ENHANCED_JPEG_QUALITY`
-(default 90) sets the JPEG quality. See `docs/adr/0004-full-resolution-enhanced-image.md`.
+without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds
+4096 pixels is scaled down to it. See `docs/adr/0004-full-resolution-enhanced-image.md`.
 
 Each User may keep `MAX_PHOTOS_PER_USER` photos (default 200) and upload `MAX_UPLOADS_PER_DAY`
 photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothing and answers

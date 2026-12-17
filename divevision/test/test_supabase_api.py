@@ -383,7 +383,7 @@ def test_delete_photo_removes_enhanced_image_without_processed_path(
 
     assert deleted == [
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
-        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg", "user-123/a.png"]),
+        (supabase_api.PROCESSED_IMAGES_BUCKET, ["user-123/a.jpg"]),
     ]
 
 
@@ -445,9 +445,7 @@ def test_delete_account_removes_photos_and_auth_user(mock_admin_client, monkeypa
                 "user-123/a.jpg",
                 "user-123/a.png",
                 "user-123/b.jpg",
-                "user-123/b.png",
                 "user-123/c.jpg",
-                "user-123/c.png",
             ],
         ),
     ]
