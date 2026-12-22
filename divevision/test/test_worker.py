@@ -160,7 +160,7 @@ def test_process_photo_completes_without_a_thumbnail_when_it_cannot_be_stored(
         def broken(enhanced):
             raise OSError("cannot write")
 
-        monkeypatch.setattr(worker, "make_thumbnail", broken)
+        monkeypatch.setattr(supabase_api, "make_thumbnail", broken)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
 

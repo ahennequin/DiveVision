@@ -151,6 +151,26 @@ photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothi
 a daily upload back, and retrying a `failed` photo (`POST /photos/{id}/retry/`, `409` for any
 other status) does not count as one. See `docs/adr/0003-per-user-upload-quota.md`.
 
+### Backfilling thumbnails (owner action)
+
+Photos enhanced before thumbnails existed (migration `20261217090000`) have a null
+`thumbnail_path`, so the gallery shows a placeholder for them. After applying that migration to
+the hosted project, run once, from a machine or container with the API's `.env` (it needs
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`):
+
+```
+docker compose run --rm worker python -m divevision.src.app.backfill_thumbnails --dry-run
+docker compose run --rm worker python -m divevision.src.app.backfill_thumbnails
+# or, without Docker: poetry run python -m divevision.src.app.backfill_thumbnails
+```
+
+`--dry-run` only logs how many `completed` photos lack a thumbnail. The real run makes each
+thumbnail from the stored Enhanced Image with the worker's own code, stores it next to it and
+sets `thumbnail_path`, then logs `found`, `done` and `failed` counts. It is safe to interrupt and
+to re-run: photos that already have a thumbnail are never touched, and a photo that failed (logged
+with its id) is simply picked up again by the next run. The exit code is `1` if any photo failed,
+`2` if the photos could not be listed. It can run while the API and worker are live.
+
 ### Logs and error reporting
 
 The API and the worker log one JSON object per line to stderr (`time`, `level`, `service`,
