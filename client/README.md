@@ -9,7 +9,7 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 
 | Route          | File                            | What it does |
 | -------------- | ------------------------------- | ------------ |
-| `/sign-in`     | `src/app/sign-in.tsx`           | Sign in (email + password, Supabase Auth) beside a welcome panel with a live before/after of `src/lib/demoPair.ts` (the one place naming the demo images). |
+| `/sign-in`     | `src/app/sign-in.tsx`           | Sign in (email + password, Supabase Auth). Both auth routes sit beside a welcome panel with a live before/after of `src/lib/demoPair.ts` (the one place naming the demo images). |
 | `/sign-up`     | `src/app/sign-up.tsx`           | Create an account. Open sign-up; the required consent box stores the accepted policy version and time (`src/lib/policy.ts`) in the User's auth metadata. |
 | `/`            | `src/app/(app)/index.tsx`       | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web); on the web, select completed Photos and download their Enhanced Images as one zip (`fflate`). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete; previous/next Photo in gallery order (arrows, swipe, arrow keys). |
