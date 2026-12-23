@@ -113,7 +113,20 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
         if original is None:
             raise RuntimeError("could not download the original photo")
 
+        processing_started = time.perf_counter()
         enhanced = enhance_image(model, original)
+        # What a run costs, measurable from the logs.
+        logger.info(
+            "Photo enhanced",
+            extra={
+                "event": "photo_enhanced",
+                "job_try": job_try,
+                "size_bytes": len(original),
+                "processing_ms": round(
+                    (time.perf_counter() - processing_started) * 1000, 1
+                ),
+            },
+        )
 
         processed_path = supabase_api.processed_path_for(photo["original_path"])
         if not supabase_api.upload_image(

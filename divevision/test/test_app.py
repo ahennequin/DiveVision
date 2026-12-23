@@ -225,8 +225,20 @@ def test_upload_removes_original_when_photo_is_deleted_mid_upload(
     assert queue.jobs == []
 
 
+def test_upload_logs_its_size_and_duration(signed_in, queue, storage, caplog):
+    image = _image_bytes()
+    with caplog.at_level("INFO", logger=main.logger.name):
+        assert _upload(image).status_code == 202
+
+    [record] = [
+        r for r in caplog.records if getattr(r, "event", "") == "photo_uploaded"
+    ]
+    assert record.size_bytes == len(image)
+    assert record.duration_ms >= 0
+
+
 def test_quota_defaults():
-    assert (main.MAX_PHOTOS_PER_USER, main.MAX_UPLOADS_PER_DAY) == (200, 30)
+    assert (main.MAX_PHOTOS_PER_USER, main.MAX_UPLOADS_PER_DAY) == (50, 10)
 
 
 def test_quota_reports_usage_limits_and_reset(signed_in, monkeypatch):
