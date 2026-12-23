@@ -1,6 +1,6 @@
 import type { LegalDocument, LegalPage } from './types';
 
-const EMAIL = 'divevision@alexandrehennequin.com';
+import { CONTACT_EMAIL as EMAIL } from '@/lib/contact';
 
 const privacy: LegalDocument = {
   title: 'Privacy policy',

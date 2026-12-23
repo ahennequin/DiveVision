@@ -1,4 +1,4 @@
-import type { Session } from '@supabase/supabase-js';
+import { isAuthSessionMissingError, type Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 
@@ -132,6 +132,8 @@ export async function requestPasswordReset(email: string): Promise<void> {
 export async function updatePassword(password: string): Promise<void> {
   const { error } = await getSupabase().auth.updateUser({ password });
   if (error) {
-    throw new AuthFailure(error.code);
+    // supabase-js turns the server's `session_not_found` (a revoked or signed-out session) into an
+    // AuthSessionMissingError without a code; keep it recognisable as a session that is gone.
+    throw new AuthFailure(isAuthSessionMissingError(error) ? 'session_not_found' : error.code);
   }
 }

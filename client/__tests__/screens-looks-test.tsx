@@ -96,8 +96,9 @@ describe.each(SCHEMES)('screens in the %s look', (scheme) => {
   it('account', async () => {
     await renderIn(scheme, <AccountScreen />);
     expect(screen.getByText('diver@example.com')).toBeOnTheScreen();
-    expect(
-      flat(screen.getByText('diver@example.com').parent?.props.style).backgroundColor,
-    ).toBe(c.surface);
+    // The email sits in a row of a grouped card: the card, a few levels up, is the surface.
+    let node = screen.getByText('diver@example.com').parent;
+    while (node && !flat(node.props.style)?.backgroundColor) node = node.parent;
+    expect(flat(node?.props.style).backgroundColor).toBe(c.surface);
   });
 });

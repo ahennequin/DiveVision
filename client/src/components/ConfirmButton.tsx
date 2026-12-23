@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -13,6 +13,8 @@ type Props = {
   /** Explains what confirming does, shown with the confirm/cancel choice. */
   prompt: string;
   confirmLabel: string;
+  /** Extra content under the question, e.g. a hint with a link. */
+  children?: ReactNode;
   onConfirm: () => void;
   busy?: boolean;
 };
@@ -35,7 +37,7 @@ const makeStyles = ({ colors }: Theme) =>
  * web and native (no blocking browser dialog or platform alert). The question sits in a card with
  * a `danger` edge, with Cancel and the red button (design report 5.8).
  */
-export function ConfirmButton({ label, prompt, confirmLabel, onConfirm, busy }: Props) {
+export function ConfirmButton({ label, prompt, confirmLabel, onConfirm, busy, children }: Props) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const [asking, setAsking] = useState(false);
@@ -46,6 +48,7 @@ export function ConfirmButton({ label, prompt, confirmLabel, onConfirm, busy }: 
   return (
     <View style={styles.box}>
       <Text>{prompt}</Text>
+      {children}
       <View style={styles.row}>
         <Button
           label={t('common.cancel')}

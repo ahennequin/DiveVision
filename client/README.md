@@ -15,7 +15,8 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | `/reset-password` | `src/app/reset-password.tsx` | Where the emailed link lands (it signs the User in): choose a new password and stay signed in; an expired or used link offers "Send a new one". Open to signed-in and signed-out Users. |
 | `/`            | `src/app/(app)/index.tsx`       | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web); on the web, select completed Photos and download their Enhanced Images as one zip (`fflate`). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete; previous/next Photo in gallery order (arrows, swipe, arrow keys). |
-| `/account`     | `src/app/(app)/account.tsx`     | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
+| `/account`     | `src/app/(app)/account.tsx`     | Usage meters (hidden if `GET /quota/` fails); change language and appearance (Auto / Light / Dark); send anonymous error reports; legal pages; beta feedback email; app version; sign out; delete my account (the prompt names the Photo count). |
+| `/change-password` | `src/app/(app)/change-password.tsx` | Set a new password for the signed-in session. |
 | `/legal/privacy`, `/legal/terms`, `/legal/notice`, `/legal/credits` | `src/app/legal/*.tsx` | Public legal pages (signed in or out), EN and FR, rendered from `src/legal/`. Version and date come from `POLICY_VERSION` in `src/lib/policy.ts`; they stay marked *Draft* (`LEGAL_DRAFT` in `src/legal/index.ts`) until the owner approves the texts. |
 
 `src/app/_layout.tsx` guards the routes with `Stack.Protected`: without a session only

@@ -1,3 +1,4 @@
+import { AuthSessionMissingError } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
 import { AuthFailure } from '@/i18n/errors';
@@ -83,4 +84,10 @@ it('turns a Supabase error into an AuthFailure keyed by its code', async () => {
   auth.updateUser.mockResolvedValue({ data: {}, error: { code: 'same_password' } });
   await expect(updatePassword('x')).rejects.toBeInstanceOf(AuthFailure);
   await expect(updatePassword('x')).rejects.toMatchObject({ code: 'same_password' });
+});
+
+it('reports a session the server no longer knows as expired', async () => {
+  // What supabase-js returns when the server answers `session_not_found` (signed out elsewhere).
+  auth.updateUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
+  await expect(updatePassword('x')).rejects.toMatchObject({ i18nKey: 'errors.auth.session_expired' });
 });
