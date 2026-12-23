@@ -353,7 +353,7 @@ def test_process_photo_logs_when_last_try_cannot_mark_failed(
     photos, monkeypatch, caplog
 ):
     monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES) == "failed"
     assert any(
@@ -440,7 +440,7 @@ def test_process_photo_retries_when_failed_status_cannot_be_written(
     photos, monkeypatch
 ):
     photos["objects"].clear()
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     with pytest.raises(Retry) as retry:
         worker.process_photo(FakeModel(), PHOTO_ID, 3)
@@ -452,7 +452,7 @@ def test_process_photo_logs_when_failed_status_cannot_be_written_on_last_try(
     photos, monkeypatch, caplog
 ):
     photos["objects"].clear()
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES) == "failed"
     assert any(
