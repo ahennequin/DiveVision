@@ -15,7 +15,6 @@ from typing import Annotated, Literal
 import sentry_sdk
 from arq import ArqRedis, create_pool
 from arq.connections import RedisSettings
-from arq.constants import result_key_prefix
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,7 +28,6 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from divevision.src.app import observability, supabase_api
 from divevision.src.app.enhancement import MODEL_NAME
-from divevision.src.app.job_keys import requeue_count_key
 
 logger = logging.getLogger(__name__)
 
@@ -381,64 +379,6 @@ async def upload_photo(
         },
     )
     return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
-
-
-@app.post(
-    "/photos/{photo_id}/retry/",
-    status_code=202,
-    response_model=PhotoCreated,
-    responses=_errors(401, 404, 409, 502, 503),
-)
-async def retry_photo(
-    photo_id: uuid.UUID,
-    user_id: Annotated[str, Depends(current_user_id)],
-    queue: Annotated[ArqRedis, Depends(get_queue)],
-):
-    """Queue the enhancement of one of the caller's `failed` photos again.
-
-    The photo goes back to `pending`, as after an upload. A retry is not an
-    upload, so it does not count against the daily upload limit. A photo in
-    any other status gets a 409.
-    """
-    job_id = str(photo_id)
-    photo = await run_in_threadpool(supabase_api.get_photo, job_id, user_id)
-    if photo is None:
-        raise HTTPException(status_code=404, detail="Photo not found")
-    not_failed = HTTPException(
-        status_code=409, detail="Only a failed photo can be retried"
-    )
-    if photo["status"] != "failed":
-        raise not_failed
-
-    try:
-        # arq refuses a job id whose result it still keeps (an hour by default),
-        # and the sweeper's re-queue budget starts over for a new attempt.
-        await queue.delete(result_key_prefix + job_id, requeue_count_key(job_id))
-    except (RedisError, OSError):
-        logger.exception("Could not clear the last job of photo %s", job_id)
-        raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
-
-    # `pending` before the job is queued: the worker skips a `failed` photo.
-    reset = await run_in_threadpool(supabase_api.requeue_failed_photo, job_id, user_id)
-    if reset is None:
-        raise HTTPException(status_code=502, detail="Could not retry the photo")
-    if not reset:
-        raise not_failed
-
-    try:
-        job = await queue.enqueue_job("enhance_photo", job_id, _job_id=job_id)
-    except (RedisError, OSError):
-        logger.exception("Could not enqueue enhancement for photo %s", job_id)
-        await run_in_threadpool(supabase_api.mark_photo_failed, job_id)
-        raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
-    if job is None:
-        # The job that failed the photo has not returned yet.
-        await run_in_threadpool(supabase_api.mark_photo_failed, job_id)
-        raise HTTPException(
-            status_code=409, detail="The last attempt is still finishing; try again"
-        )
-
-    return PhotoCreated(id=photo_id, status="pending")
 
 
 @app.get("/quota/", response_model=Quota, responses=_errors(401, 502))
