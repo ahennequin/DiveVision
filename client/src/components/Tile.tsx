@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, View } from 'react-native';
 
 import { useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
-import { borderWidths, motion, radii, sizes, space, states } from '@/theme/tokens';
+import { borderWidths, focusRing, motion, radii, sizes, space, states } from '@/theme/tokens';
 import { useFocusRing } from '@/theme/useFocusRing';
 
 import { Icon } from './Icon';
@@ -43,6 +43,16 @@ const makeStyles = ({ colors }: Theme) =>
     pressed: { transform: [{ scale: states.pressedScale }] },
     selectedInset: {
       borderWidth: borderWidths.selected,
+      borderColor: colors.primary,
+      borderRadius: Platform.OS === 'web' ? radii.tileWeb : radii.tile,
+    },
+    focusInset: {
+      position: 'absolute',
+      top: focusRing.offset,
+      left: focusRing.offset,
+      right: focusRing.offset,
+      bottom: focusRing.offset,
+      borderWidth: focusRing.width,
       borderColor: colors.primary,
       borderRadius: Platform.OS === 'web' ? radii.tileWeb : radii.tile,
     },
@@ -132,7 +142,7 @@ export function Tile({
   size,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
-  const { ringStyle, focusProps } = useFocusRing({ inset: true });
+  const { focused, focusProps } = useFocusRing();
   const filter =
     state === 'waiting'
       ? [{ brightness: states.waitingBrightness }, { saturate: states.waitingSaturation }]
@@ -150,7 +160,6 @@ export function Tile({
         styles.tile,
         size === undefined ? null : { width: size },
         pressed ? styles.pressed : null,
-        ringStyle,
       ]}>
       <View style={[styles.fill, filter ? { filter } : null]}>
         {uri ? <Image source={{ uri }} style={styles.image} resizeMode="cover" /> : null}
@@ -166,6 +175,7 @@ export function Tile({
       ) : selected === false ? (
         <View style={styles.untick} />
       ) : null}
+      {focused ? <View testID="tile-focus-ring" pointerEvents="none" style={styles.focusInset} /> : null}
     </Pressable>
   );
 }

@@ -7,8 +7,6 @@ import { focusRing } from './tokens';
 type Options = {
   /** Show the ring for any focus (text fields), not only keyboard focus (buttons, links). */
   always?: boolean;
-  /** Draw the ring inside the control's edge, for controls packed edge to edge (gallery tiles). */
-  inset?: boolean;
 };
 
 /**
@@ -16,7 +14,7 @@ type Options = {
  * it only for keyboard focus (`:focus-visible`), so a mouse click leaves no ring; text fields
  * show it whenever focused.
  */
-export function useFocusRing({ always = false, inset = false }: Options = {}) {
+export function useFocusRing({ always = false }: Options = {}) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
 
@@ -34,7 +32,7 @@ export function useFocusRing({ always = false, inset = false }: Options = {}) {
     ? {
         outlineStyle: 'solid',
         outlineWidth: focusRing.width,
-        outlineOffset: inset ? -(focusRing.offset + focusRing.width) : focusRing.offset,
+        outlineOffset: focusRing.offset,
         outlineColor: colors.primary,
       }
     : undefined;

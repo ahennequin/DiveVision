@@ -297,17 +297,27 @@ describe('focus ring on the web', () => {
     });
   });
 
-  it('is drawn inside a gallery tile so neighbours cannot cover it', async () => {
-    await renderIn('dark', <Tile accessibilityLabel="Photo" onPress={noop} />);
+  it('is drawn over the photo, inside a gallery tile, on keyboard focus', async () => {
+    await renderIn('dark', <Tile uri="https://example.test/a.jpg" accessibilityLabel="Photo" onPress={noop} />);
     const tile = () => screen.getByRole('button', { name: 'Photo' });
+    expect(screen.queryByTestId('tile-focus-ring')).toBeNull();
     await fireEvent(tile(), 'focus', {
       target: { matches: (selector: string) => selector === ':focus-visible' },
     });
-    expect(flat(tile().props.style)).toMatchObject({
-      outlineWidth: 2,
-      outlineOffset: -4,
-      outlineColor: colorsOf('dark').primary,
+    const ring = screen.getByTestId('tile-focus-ring');
+    expect(tile().children.at(-1)).toBe(ring);
+    expect(flat(ring.props.style)).toMatchObject({
+      position: 'absolute',
+      top: 2,
+      left: 2,
+      right: 2,
+      bottom: 2,
+      borderWidth: 2,
+      borderColor: colorsOf('dark').primary,
     });
+    expect(flat(tile().props.style).outlineWidth).toBeUndefined();
+    await fireEvent(tile(), 'blur', {});
+    expect(screen.queryByTestId('tile-focus-ring')).toBeNull();
   });
 
   it('is on whenever a text field has focus', async () => {
