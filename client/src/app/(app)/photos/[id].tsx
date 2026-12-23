@@ -1,21 +1,27 @@
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
 
 import { BeforeAfter } from '@/components/BeforeAfter';
 import { ConfirmButton } from '@/components/ConfirmButton';
+import { Notice } from '@/components/Notice';
 import { StatusBadge } from '@/components/StatusBadge';
-import { Centered, ErrorMessage, colors } from '@/components/ui';
+import { Text } from '@/components/Text';
+import { Centered, ErrorMessage } from '@/components/ui';
 import { useLocale } from '@/i18n/useLanguage';
 import { getApi } from '@/lib/api';
 import { useUserId } from '@/lib/auth';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { isInProgress } from '@/lib/photos';
 import { usePhoto } from '@/lib/usePhoto';
+import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
+import { radii, sizes, space, textStyles } from '@/theme/tokens';
 
 export default function PhotoScreen() {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const { formatDateTime } = useLocale();
   const { id } = useLocalSearchParams<{ id: string }>();
   const userId = useUserId();
@@ -52,7 +58,7 @@ export default function PhotoScreen() {
     return (
       <Centered>
         <ErrorMessage error={error} />
-        {error ? null : <Text style={styles.text}>{t('photo.notFound')}</Text>}
+        {error ? null : <Text>{t('photo.notFound')}</Text>}
         <Link href="/" style={styles.link}>
           {t('photo.back')}
         </Link>
@@ -64,32 +70,33 @@ export default function PhotoScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <StatusBadge status={photo.status} />
-        <Text style={styles.muted}>{formatDateTime(photo.created_at)}</Text>
+        <Text variant="meta" tone="text3">
+          {formatDateTime(photo.created_at)}
+        </Text>
       </View>
 
       {photo.status === 'completed' && images.original && images.enhanced ? (
         <BeforeAfter before={images.original} after={images.enhanced} />
       ) : (
         <View style={styles.pending}>
-          {images.original ? (
-            <Image
-              testID="original-image"
-              source={{ uri: images.original }}
-              style={styles.original}
-              resizeMode="contain"
-            />
-          ) : null}
+          {/* Photos sit on the dark well in both looks (design report 5.1, UX-13). */}
+          <View style={styles.well}>
+            {images.original ? (
+              <Image
+                testID="original-image"
+                source={{ uri: images.original }}
+                style={styles.original}
+                resizeMode="contain"
+              />
+            ) : null}
+          </View>
           {isInProgress(photo) ? (
             <View style={styles.row}>
               <ActivityIndicator color={colors.primary} />
-              <Text style={styles.text}>
-                {photo.status === 'pending' ? t('photo.waiting') : t('photo.enhancing')}
-              </Text>
+              <Text>{photo.status === 'pending' ? t('photo.waiting') : t('photo.enhancing')}</Text>
             </View>
           ) : null}
-          {photo.status === 'failed' ? (
-            <Text style={styles.text}>{t('photo.failed')}</Text>
-          ) : null}
+          {photo.status === 'failed' ? <Notice tone="danger">{t('photo.failed')}</Notice> : null}
         </View>
       )}
 
@@ -105,18 +112,19 @@ export default function PhotoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 16, gap: 16, width: '100%', maxWidth: 752, alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  pending: { gap: 12 },
-  original: {
-    width: '100%',
-    aspectRatio: 4 / 3,
-    borderRadius: 8,
-    backgroundColor: colors.border,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  text: { color: colors.text, fontSize: 15 },
-  muted: { color: colors.muted },
-  link: { color: colors.primary, fontWeight: '600' },
-});
+const makeStyles = ({ colors }: Theme) =>
+  ({
+    content: {
+      padding: space[4],
+      gap: space[4],
+      width: '100%',
+      maxWidth: sizes.page.wide,
+      alignSelf: 'center',
+    },
+    header: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+    pending: { gap: space[3] },
+    well: { borderRadius: radii.card, overflow: 'hidden', backgroundColor: colors.well },
+    original: { width: '100%', aspectRatio: 4 / 3 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+    link: { ...textStyles.bodyStrong, color: colors.accent },
+  }) satisfies StyleMap;

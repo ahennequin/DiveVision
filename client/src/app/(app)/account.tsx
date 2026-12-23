@@ -1,17 +1,23 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView } from 'react-native';
 
+import { Button } from '@/components/Button';
+import { Card } from '@/components/Card';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { LanguagePicker } from '@/components/LanguagePicker';
-import { Button, ErrorMessage, colors } from '@/components/ui';
+import { Text } from '@/components/Text';
+import { ErrorMessage } from '@/components/ui';
 import { getApi } from '@/lib/api';
 import { signOut, useSession } from '@/lib/auth';
+import { useThemedStyles, type StyleMap } from '@/theme/ThemeProvider';
+import { sizes, space } from '@/theme/tokens';
 
 export default function AccountScreen() {
   const { session } = useSession();
   const [busy, setBusy] = useState(false);
   const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
   const [error, setError] = useState<unknown>(null);
 
   const deleteAccount = async () => {
@@ -28,19 +34,23 @@ export default function AccountScreen() {
   };
 
   return (
-    <View style={styles.content}>
-      <Text style={styles.label}>{t('account.signedInAs')}</Text>
-      <Text style={styles.email}>{session?.user.email}</Text>
-      <Button label={t('account.signOut')} variant="secondary" onPress={signOut} disabled={busy} />
+    <ScrollView contentContainerStyle={styles.content}>
+      <Card padded>
+        <Text variant="small" tone="text2">
+          {t('account.signedInAs')}
+        </Text>
+        <Text variant="heading">{session?.user.email}</Text>
+        <Button label={t('account.signOut')} variant="ghost" onPress={signOut} disabled={busy} />
+      </Card>
 
-      <View style={styles.language}>
-        <Text style={styles.heading}>{t('language.label')}</Text>
+      <Card padded>
+        <Text variant="heading">{t('language.label')}</Text>
         <LanguagePicker />
-      </View>
+      </Card>
 
-      <View style={styles.danger}>
-        <Text style={styles.heading}>{t('account.deleteHeading')}</Text>
-        <Text style={styles.muted}>{t('account.deleteExplanation')}</Text>
+      <Card padded>
+        <Text variant="heading">{t('account.deleteHeading')}</Text>
+        <Text tone="text2">{t('account.deleteExplanation')}</Text>
         <ErrorMessage error={error} />
         <ConfirmButton
           label={t('account.delete')}
@@ -49,17 +59,18 @@ export default function AccountScreen() {
           onConfirm={deleteAccount}
           busy={busy}
         />
-      </View>
-    </View>
+      </Card>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 16, gap: 12, width: '100%', maxWidth: 560, alignSelf: 'center' },
-  label: { color: colors.muted },
-  email: { color: colors.text, fontSize: 18, fontWeight: '600' },
-  language: { marginTop: 24, gap: 8 },
-  danger: { marginTop: 24, gap: 8 },
-  heading: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  muted: { color: colors.muted },
-});
+const makeStyles = () =>
+  ({
+    content: {
+      padding: space[4],
+      gap: space[4],
+      width: '100%',
+      maxWidth: sizes.page.form,
+      alignSelf: 'center',
+    },
+  }) satisfies StyleMap;

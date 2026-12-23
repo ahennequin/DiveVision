@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronsLeftRight } from 'lucide-react-native';
 import {
   Image,
   Pressable,
   StyleSheet,
-  Text,
   View,
   type AccessibilityActionEvent,
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
 
-import { colors } from './ui';
+import { useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
+import { borderWidths, radii, shadows, sizes, space } from '@/theme/tokens';
+import { useFocusRing } from '@/theme/useFocusRing';
+
+import { Icon } from './Icon';
+import { Text } from './Text';
 
 type Props = {
   /** The Original's URL. */
@@ -30,6 +35,7 @@ const STEP = 0.1;
  */
 export function BeforeAfter({ before, after }: Props) {
   const { t } = useTranslation();
+  const styles = useThemedStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const [aspectRatio, setAspectRatio] = useState(4 / 3);
   const [position, setPosition] = useState(0.5);
@@ -96,9 +102,20 @@ export function BeforeAfter({ before, after }: Props) {
             resizeMode="cover"
           />
         </View>
-        <View style={[styles.divider, { left: position * width - 1 }]} />
-        <Text style={[styles.tag, styles.tagLeft]}>{t('beforeAfter.before')}</Text>
-        <Text style={[styles.tag, styles.tagRight]}>{t('beforeAfter.after')}</Text>
+        <View style={[styles.divider, { left: position * width - sizes.comparisonLine / 2 }]} />
+        <View style={[styles.handle, { left: position * width - sizes.handle / 2 }]} testID="comparison-handle">
+          <Icon icon={ChevronsLeftRight} color="well" />
+        </View>
+        <View style={[styles.tag, styles.tagLeft]}>
+          <Text variant="meta" tone="onChip">
+            {t('beforeAfter.before')}
+          </Text>
+        </View>
+        <View style={[styles.tag, styles.tagRight]}>
+          <Text variant="meta" tone="onChip">
+            {t('beforeAfter.after')}
+          </Text>
+        </View>
       </View>
       <View style={styles.shortcuts}>
         {(
@@ -108,74 +125,114 @@ export function BeforeAfter({ before, after }: Props) {
             ['after', 'showAfter', 0],
           ] as const
         ).map(([name, showKey, value]) => (
-          <Pressable
+          <Shortcut
             key={name}
-            accessibilityRole="button"
+            label={t(`beforeAfter.${name}`)}
             accessibilityLabel={t(`beforeAfter.${showKey}`)}
-            accessibilityState={{ selected: position === value }}
+            selected={position === value}
             onPress={() => setPosition(value)}
-            style={[styles.shortcut, position === value && styles.shortcutSelected]}>
-            <Text style={[styles.shortcutLabel, position === value && styles.shortcutLabelSelected]}>
-              {t(`beforeAfter.${name}`)}
-            </Text>
-          </Pressable>
+            styles={styles}
+          />
         ))}
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 12 },
-  frame: {
-    width: '100%',
-    overflow: 'hidden',
-    borderRadius: 8,
-    backgroundColor: '#0B1F2E',
-    cursor: 'pointer',
-    userSelect: 'none',
-  },
-  passThrough: { pointerEvents: 'none' },
-  clip: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  divider: {
-    position: 'absolute',
-    pointerEvents: 'none',
-    top: 0,
-    bottom: 0,
-    width: 2,
-    backgroundColor: '#FFFFFF',
-  },
-  tag: {
-    position: 'absolute',
-    pointerEvents: 'none',
-    top: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: 'rgba(11, 31, 46, 0.7)',
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  tagLeft: { left: 8 },
-  tagRight: { right: 8 },
-  shortcuts: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
-  shortcut: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  shortcutSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  shortcutLabel: { color: colors.text, fontWeight: '600' },
-  shortcutLabelSelected: { color: colors.onPrimary },
-});
+function Shortcut({
+  label,
+  accessibilityLabel,
+  selected,
+  onPress,
+  styles,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  selected: boolean;
+  onPress: () => void;
+  styles: ReturnType<typeof makeStyles>;
+}) {
+  const { ringStyle, focusProps } = useFocusRing();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      {...focusProps}
+      style={[styles.shortcut, selected ? styles.shortcutSelected : null, ringStyle]}>
+      <Text variant="bodyStrong" tone={selected ? 'onPrimary' : 'text'}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const makeStyles = ({ colors }: Theme) =>
+  ({
+    wrapper: { width: '100%', maxWidth: sizes.page.wide, alignSelf: 'center', gap: space[3] },
+    // Photos sit on the dark well in both looks (design report 5.1).
+    frame: {
+      width: '100%',
+      overflow: 'hidden',
+      borderRadius: radii.card,
+      backgroundColor: colors.well,
+      cursor: 'pointer',
+      userSelect: 'none',
+    },
+    passThrough: { pointerEvents: 'none' },
+    clip: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      overflow: 'hidden',
+      pointerEvents: 'none',
+    },
+    divider: {
+      position: 'absolute',
+      pointerEvents: 'none',
+      top: 0,
+      bottom: 0,
+      width: sizes.comparisonLine,
+      backgroundColor: colors.handle,
+    },
+    handle: {
+      position: 'absolute',
+      pointerEvents: 'none',
+      top: '50%',
+      marginTop: -sizes.handle / 2,
+      width: sizes.handle,
+      height: sizes.handle,
+      borderRadius: radii.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.handle,
+      borderWidth: borderWidths.ring,
+      borderColor: colors.brandWarm,
+      boxShadow: shadows.handle,
+    },
+    tag: {
+      position: 'absolute',
+      pointerEvents: 'none',
+      top: space[2],
+      paddingHorizontal: space[2],
+      paddingVertical: space[1],
+      borderRadius: radii.chip,
+      backgroundColor: colors.chip,
+    },
+    tagLeft: { left: space[2] },
+    tagRight: { right: space[2] },
+    shortcuts: { flexDirection: 'row', justifyContent: 'center', gap: space[2] },
+    shortcut: {
+      minHeight: sizes.button.compact,
+      paddingHorizontal: space[4],
+      justifyContent: 'center',
+      borderRadius: radii.full,
+      borderWidth: borderWidths.hairline,
+      borderColor: colors.borderStrong,
+      backgroundColor: colors.surface,
+      cursor: 'pointer',
+    },
+    shortcutSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  }) satisfies StyleMap;

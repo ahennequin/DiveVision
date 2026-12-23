@@ -1,38 +1,46 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { ActivityIndicator, FlatList, View } from 'react-native';
 
+import { Button } from '@/components/Button';
 import { StatusBadge } from '@/components/StatusBadge';
-import { Button, ErrorMessage, colors } from '@/components/ui';
+import { Text } from '@/components/Text';
+import { Tile, type TileState } from '@/components/Tile';
+import { UploadDock } from '@/components/UploadDock';
+import { ErrorMessage } from '@/components/ui';
 import { getApi } from '@/lib/api';
 import { useLocale } from '@/i18n/useLanguage';
 import { useUserId } from '@/lib/auth';
 import { pickPhoto } from '@/lib/pickPhoto';
 import type { Photo } from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
+import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
+import { space } from '@/theme/tokens';
+import { useLayout } from '@/theme/useLayout';
 
-const TILE_MIN_WIDTH = 160;
+const TILE_STATE: Record<Photo['status'], TileState> = {
+  pending: 'waiting',
+  processing: 'waiting',
+  completed: 'ready',
+  failed: 'failed',
+};
 
 export default function GalleryScreen() {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(makeStyles);
   const { formatDateTime } = useLocale();
   const userId = useUserId();
   const router = useRouter();
   const { photos, thumbnails, loading, error, hasMore, loadMore } = useMyPhotos(userId);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<unknown>(null);
-  const { width } = useWindowDimensions();
-  const columns = Math.max(2, Math.min(5, Math.floor((width - 16) / TILE_MIN_WIDTH)));
+  const { breakpoint, contentWidth, margin, galleryColumns: columns, galleryGap: gap } = useLayout();
+  // Phones: tiles run edge to edge and Upload is docked at the bottom (design report 5.5, UX-02).
+  const docked = breakpoint === 'compact';
+  const listWidth = docked ? contentWidth : contentWidth - 2 * margin;
+  const tileSize = Math.floor((listWidth - gap * (columns - 1)) / columns);
 
   const upload = async () => {
     setUploadError(null);
@@ -50,39 +58,46 @@ export default function GalleryScreen() {
   };
 
   const renderItem = ({ item }: { item: Photo }) => (
-    <Pressable
-      accessibilityRole="button"
+    <Tile
+      size={tileSize}
+      uri={thumbnails[item.id]}
+      state={TILE_STATE[item.status]}
+      badge={<StatusBadge status={item.status} />}
       accessibilityLabel={t('gallery.tileLabel', {
         date: formatDateTime(item.created_at),
         status: t(`status.${item.status}`),
       })}
       onPress={() => router.push({ pathname: '/photos/[id]', params: { id: item.id } })}
-      style={[styles.tile, { width: `${100 / columns}%` }]}>
-      <View style={styles.thumbnail}>
-        {thumbnails[item.id] ? (
-          <Image source={{ uri: thumbnails[item.id] }} style={styles.image} resizeMode="cover" />
-        ) : null}
-      </View>
-      <StatusBadge status={item.status} />
-    </Pressable>
+    />
   );
+
+  const uploadButton = (
+    <Button label={t('gallery.upload')} onPress={upload} busy={uploading} fill={docked} />
+  );
+  const problem = uploadError ?? error;
 
   return (
     <View style={styles.screen}>
-      <View style={styles.toolbar}>
-        <Button label={t('gallery.upload')} onPress={upload} busy={uploading} />
-        <ErrorMessage error={uploadError ?? error} />
-      </View>
+      {docked ? null : <View style={[styles.toolbar, { width: contentWidth, paddingHorizontal: margin }]}>{uploadButton}</View>}
+      {problem ? (
+        <View style={[styles.problem, { width: contentWidth, paddingHorizontal: margin }]}>
+          <ErrorMessage error={problem} />
+        </View>
+      ) : null}
       <FlatList
         key={columns}
         data={photos}
         keyExtractor={(item) => item.id}
         numColumns={columns}
         renderItem={renderItem}
-        contentContainerStyle={styles.list}
+        style={{ width: contentWidth }}
+        columnWrapperStyle={{ gap }}
+        contentContainerStyle={[styles.list, { gap }, docked ? null : { paddingHorizontal: margin }]}
         ListEmptyComponent={
           loading ? null : (
-            <Text style={styles.empty}>{t('gallery.empty')}</Text>
+            <Text tone="text2" style={styles.empty}>
+              {t('gallery.empty')}
+            </Text>
           )
         }
         ListFooterComponent={
@@ -90,27 +105,22 @@ export default function GalleryScreen() {
             <ActivityIndicator color={colors.primary} style={styles.footer} />
           ) : hasMore ? (
             <View style={styles.footer}>
-              <Button label={t('gallery.loadMore')} variant="secondary" onPress={loadMore} />
+              <Button label={t('gallery.loadMore')} variant="ghost" fill={false} onPress={loadMore} />
             </View>
           ) : null
         }
       />
+      {docked ? <UploadDock>{uploadButton}</UploadDock> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  toolbar: { padding: 16, gap: 8 },
-  list: { paddingHorizontal: 8, paddingBottom: 24 },
-  tile: { padding: 8, gap: 6 },
-  thumbnail: {
-    aspectRatio: 1,
-    borderRadius: 8,
-    overflow: 'hidden',
-    backgroundColor: colors.border,
-  },
-  image: { width: '100%', height: '100%' },
-  empty: { textAlign: 'center', color: colors.muted, padding: 32 },
-  footer: { padding: 16, alignItems: 'center' },
-});
+const makeStyles = ({ colors }: Theme) =>
+  ({
+    screen: { flex: 1, alignItems: 'center', backgroundColor: colors.bg },
+    toolbar: { paddingVertical: space[4], alignItems: 'flex-start' },
+    problem: { paddingBottom: space[3] },
+    list: { paddingBottom: space[6] },
+    empty: { textAlign: 'center', padding: space[8] },
+    footer: { padding: space[4], alignItems: 'center' },
+  }) satisfies StyleMap;

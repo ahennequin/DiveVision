@@ -37,6 +37,16 @@ The first visit follows the device language, the picker (signed-out footer, Acco
 overrides it and is remembered on the device. To add a language: copy `en.ts`, translate it, and
 add one entry to `languages.ts`. Never show a server sentence: errors go through `describeError`.
 
+## Look and feel
+
+Colours, type, spacing, radii and sizes come from `src/theme/tokens.ts` (the "Deep" chart, light
+and dark looks); no other file under `src/` may hold such a literal (the lint fails on one).
+Components read them through `useTheme()` / `useThemedStyles()`; the look follows the device, and
+`useTheme().setAppearance('auto' | 'light' | 'dark')` overrides it and is remembered on the device.
+Shared components live in `src/components/`. See `docs/adr/0007-client-theme-and-design-tokens.md`.
+The app icon, splash and favicon are rendered from `assets/brand/*.svg` by
+`scripts/build-brand-assets.sh`. Font and icon licences: `assets/licenses/`.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. The client holds only public values — the Supabase URL, the

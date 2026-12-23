@@ -1,29 +1,37 @@
-import { Link, Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import { CircleUser } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
-import { colors } from '@/components/ui';
+import { AppBar } from '@/components/AppBar';
+import { IconButton } from '@/components/IconButton';
+import { useTheme } from '@/theme/ThemeProvider';
 
 /** Screens for a signed-in User; the root layout only mounts them with a session. */
 export default function SignedInLayout() {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const router = useRouter();
   return (
     <Stack
       screenOptions={{
-        headerTintColor: colors.primary,
-        contentStyle: { backgroundColor: colors.background },
+        contentStyle: { backgroundColor: colors.bg },
+        header: ({ options, back, navigation }) => (
+          <AppBar
+            title={typeof options.title === 'string' ? options.title : undefined}
+            onBack={back ? navigation.goBack : undefined}
+            trailing={
+              back ? undefined : (
+                <IconButton
+                  icon={CircleUser}
+                  label={t('gallery.account')}
+                  onPress={() => router.push('/account')}
+                />
+              )
+            }
+          />
+        ),
       }}>
-      <Stack.Screen
-        name="index"
-        options={{
-          title: t('gallery.title'),
-          headerRight: () => (
-            <Link href="/account" accessibilityRole="link" style={{ paddingHorizontal: 12 }}>
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>{t('gallery.account')}</Text>
-            </Link>
-          ),
-        }}
-      />
+      <Stack.Screen name="index" options={{ title: t('gallery.title') }} />
       <Stack.Screen name="photos/[id]" options={{ title: t('photo.title') }} />
       <Stack.Screen name="account" options={{ title: t('account.title') }} />
     </Stack>
