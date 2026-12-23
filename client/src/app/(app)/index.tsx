@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Clock, Upload } from 'lucide-react-native';
@@ -71,6 +71,7 @@ export default function GalleryScreen() {
   const { formatDateTime, formatDay, dateLocale } = useLocale();
   const userId = useUserId();
   const router = useRouter();
+  const focused = useIsFocused();
   const { photos, thumbnails, loading, error, hasMore, loadMore, refresh: refreshPhotos } =
     useMyPhotos(userId);
   const [picking, setPicking] = useState(false);
@@ -108,11 +109,11 @@ export default function GalleryScreen() {
     }
   };
 
-  // The web: photos dropped anywhere on the gallery (UX-03).
+  // The web: photos dropped anywhere on the gallery (UX-03), not on a screen opened over it.
   const dropping = useFileDrop((files) => {
     setPickError(null);
     void start(toResults(files.map(assetFromFile)));
-  }, limit === null && !uploading && !picking);
+  }, focused && limit === null && !uploading && !picking);
 
   const renderPending = (item: PendingUpload, total: number) => (
     <Tile
