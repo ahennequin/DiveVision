@@ -407,7 +407,12 @@ def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            ["user-123/a.jpg", "user-123/a.png", "user-123/a_thumb.jpg"],
+            [
+                "user-123/a.jpg",
+                "user-123/a.png",
+                "user-123/a_orig_thumb.jpg",
+                "user-123/a_thumb.jpg",
+            ],
         ),
     ]
 
@@ -459,7 +464,7 @@ def test_delete_photo_removes_enhanced_image_without_processed_path(
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            ["user-123/a.jpg", "user-123/a_thumb.jpg"],
+            ["user-123/a.jpg", "user-123/a_orig_thumb.jpg", "user-123/a_thumb.jpg"],
         ),
     ]
 
@@ -521,10 +526,13 @@ def test_delete_account_removes_photos_and_auth_user(mock_admin_client, monkeypa
             [
                 "user-123/a.jpg",
                 "user-123/a.png",
+                "user-123/a_orig_thumb.jpg",
                 "user-123/a_thumb.jpg",
                 "user-123/b.jpg",
+                "user-123/b_orig_thumb.jpg",
                 "user-123/b_thumb.jpg",
                 "user-123/c.jpg",
+                "user-123/c_orig_thumb.jpg",
                 "user-123/c_thumb.jpg",
             ],
         ),
