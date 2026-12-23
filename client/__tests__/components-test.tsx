@@ -23,6 +23,8 @@ import { Tile } from '@/components/Tile';
 import { UploadDock } from '@/components/UploadDock';
 import { colorsOf, flat, renderIn, SCHEMES } from '@/test-utils/renderThemed';
 
+jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
+
 const noop = () => {};
 
 describe.each(SCHEMES)('shared components in the %s look', (scheme) => {

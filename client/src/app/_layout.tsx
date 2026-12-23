@@ -12,6 +12,7 @@ import { Centered } from '@/components/ui';
 import { Text } from '@/components/Text';
 import { AuthProvider, useSession } from '@/lib/auth';
 import { configResult } from '@/lib/config';
+import { LEGAL_PAGES } from '@/legal';
 import { applyAccountChoice, initErrorReporting } from '@/lib/errorReporting';
 import { useAppFonts } from '@/theme/fonts';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -84,6 +85,10 @@ export function RootNavigator() {
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },
       }}>
+      {/* The legal pages are public: reachable signed in or out, and the store listing links. */}
+      {LEGAL_PAGES.map((page) => (
+        <Stack.Screen key={page} name={`legal/${page}`} options={{ title: t(`legal.${page}`) }} />
+      ))}
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>

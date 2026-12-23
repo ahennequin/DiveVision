@@ -9,6 +9,16 @@ const en = {
   footer: {
     project: 'A project by Alexandre Hennequin',
   },
+  legal: {
+    links: 'Legal information',
+    privacy: 'Privacy policy',
+    terms: 'Terms of use',
+    notice: 'Legal notice',
+    credits: 'Credits',
+    draft: 'Draft',
+    meta: 'Version {{version}} · Last updated {{date}}',
+    consentLinks: 'Read the Terms and the Privacy policy',
+  },
   field: {
     showPassword: 'Show password',
     hidePassword: 'Hide password',

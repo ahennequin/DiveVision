@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/Checkbox';
 import { ConfirmEmail } from '@/components/ConfirmEmail';
 import { Field } from '@/components/Field';
 import { Text } from '@/components/Text';
+import { LegalLinks } from '@/components/LegalLinks';
 import { ErrorMessage } from '@/components/ui';
 import { AppError } from '@/i18n/errors';
 import { signUp } from '@/lib/auth';
@@ -89,6 +90,7 @@ export default function SignUpScreen() {
         onSubmitEditing={submit}
       />
       <Checkbox checked={accepted} onChange={setAccepted} label={t('signIn.consent')} />
+      <LegalLinks pages={['terms', 'privacy']} />
       <ErrorMessage error={error} />
       <View style={styles.actions}>
         <Button

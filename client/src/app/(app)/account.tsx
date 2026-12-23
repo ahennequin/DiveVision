@@ -6,6 +6,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { LanguagePicker } from '@/components/LanguagePicker';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Switch } from '@/components/Switch';
 import { Text } from '@/components/Text';
 import { ErrorMessage } from '@/components/ui';
@@ -72,6 +73,11 @@ export default function AccountScreen() {
           {t('account.errorReportsHint')}
         </Text>
         <ErrorMessage error={reportsError} />
+      </Card>
+
+      <Card padded>
+        <Text variant="heading">{t('legal.links')}</Text>
+        <LegalLinks vertical />
       </Card>
 
       <Card padded>

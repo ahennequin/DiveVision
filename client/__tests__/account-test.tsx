@@ -4,6 +4,8 @@ import { ApiError } from '@/api/client';
 import AccountScreen from '@/app/(app)/account';
 import { signOut } from '@/lib/auth';
 
+jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
+
 const mockApi = { uploadPhoto: jest.fn(), deletePhoto: jest.fn(), deleteAccount: jest.fn() };
 
 jest.mock('@/lib/api', () => ({ getApi: () => mockApi }));
@@ -19,6 +21,13 @@ it('shows who is signed in and signs out', async () => {
   expect(screen.getByText('diver@example.com')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
   expect(signOut).toHaveBeenCalled();
+});
+
+it('links to the four legal pages', async () => {
+  await render(<AccountScreen />);
+  for (const page of ['privacy', 'terms', 'notice', 'credits']) {
+    expect(screen.getByTestId(`link:/legal/${page}`)).toBeOnTheScreen();
+  }
 });
 
 it('deletes the account through the API, then signs out', async () => {

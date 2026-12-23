@@ -11,6 +11,16 @@ const fr: Translation = {
   footer: {
     project: 'Un projet d’Alexandre Hennequin',
   },
+  legal: {
+    links: 'Informations légales',
+    privacy: 'Politique de confidentialité',
+    terms: 'Conditions d’utilisation',
+    notice: 'Mentions légales',
+    credits: 'Crédits',
+    draft: 'Brouillon',
+    meta: 'Version {{version}} · Mise à jour le {{date}}',
+    consentLinks: 'Lire les Conditions et la Politique de confidentialité',
+  },
   field: {
     showPassword: 'Afficher le mot de passe',
     hidePassword: 'Masquer le mot de passe',

@@ -65,5 +65,10 @@ export const mockExpoRouter = {
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockSearchParams,
   useIsFocused: () => mockFocus.focused,
-  Link: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
+  /** Renders the children; the target is its test id, `link:<href>`, so tests can find it. */
+  Link: ({ children, href }: { children: ReactNode; href: string }) => (
+    <Text accessibilityRole="link" testID={`link:${href}`}>
+      {children}
+    </Text>
+  ),
 };

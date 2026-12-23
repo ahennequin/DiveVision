@@ -45,6 +45,17 @@ it('keeps the reset-password route open to a signed-in User, since its link sign
   expect(screen.getByText('screen:reset-password')).toBeOnTheScreen();
 });
 
+it.each([
+  ['signed out', null],
+  ['signed in', { user: { id: 'u' } }],
+])('keeps the legal pages public (%s)', async (_label, session) => {
+  jest.mocked(useSession).mockReturnValue({ session: session as never, loading: false });
+  await render(<RootNavigator />);
+  for (const page of ['privacy', 'terms', 'notice', 'credits']) {
+    expect(screen.getByText(`screen:legal/${page}`)).toBeOnTheScreen();
+  }
+});
+
 it('redirects a signed-in User away from both auth routes', async () => {
   jest.mocked(useSession).mockReturnValue({ session: { user: { id: 'u' } } as never, loading: false });
   await render(<RootNavigator />);
