@@ -8,7 +8,7 @@ export { LEGAL_PAGES, type LegalDocument, type LegalPage } from './types';
 
 /**
  * The legal texts of each interface language. The record types make a missing page a compile
- * error and `__tests__/legal-test.ts` makes a missing language a test failure.
+ * error and `__tests__/legal-test.tsx` makes a missing language a test failure.
  */
 export const LEGAL_TEXTS: Record<'en' | 'fr', Record<LegalPage, LegalDocument>> = { en, fr };
 
