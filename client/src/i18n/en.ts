@@ -48,6 +48,11 @@ const en = {
       dailyBody: 'Uploads reopen at {{time}}.',
       dailyBodyNoTime: 'Uploads reopen tomorrow.',
     },
+    today: 'Today',
+    yesterday: 'Yesterday',
+    emptyTitle: 'Bring the colour back to your dive photos',
+    emptyHint: 'JPEG or PNG, up to 25 MB.',
+    emptyUpload: 'Upload your first photo',
   },
   photo: {
     title: 'Photo',
@@ -67,6 +72,7 @@ const en = {
   status: {
     pending: 'Queued',
     processing: 'Enhancing…',
+    retrying: 'Retrying',
     completed: 'Enhanced',
     failed: 'Failed',
   },

@@ -10,8 +10,15 @@ export type Photo = {
   original_path: string;
   processed_path: string | null;
   status: PhotoStatus;
+  /** The gallery thumbnail in the Enhanced bucket; null before thumbnails existed or if it failed. */
+  thumbnail_path: string | null;
   model_name: string;
   created_at: string;
+  /** The EXIF capture date as the camera wrote it, with no time zone; null if the photo had none. */
+  captured_at: string | null;
+  /** Times the server retried an in-progress photo after a problem; above 0 means "retrying". */
+  retry_count: number;
+  failure_reason: 'unreadable_image' | 'internal_error' | null;
 };
 
 export const ORIGINALS_BUCKET = 'images';
@@ -24,12 +31,79 @@ export function isInProgress(photo: Photo): boolean {
   return photo.status === 'pending' || photo.status === 'processing';
 }
 
+/** What the gallery tile says about a Photo; `completed` has no badge. */
+export type TileStatus = 'queued' | 'enhancing' | 'retrying' | 'failed' | 'enhanced';
+
+export function tileStatus(photo: Photo): TileStatus {
+  if (photo.status === 'completed') return 'enhanced';
+  if (photo.status === 'failed') return 'failed';
+  if (photo.retry_count > 0) return 'retrying';
+  return photo.status === 'pending' ? 'queued' : 'enhancing';
+}
+
+/** The i18n key naming each tile status. */
+export const TILE_STATUS_KEY: Record<TileStatus, string> = {
+  queued: 'status.pending',
+  enhancing: 'status.processing',
+  retrying: 'status.retrying',
+  failed: 'status.failed',
+  enhanced: 'status.completed',
+};
+
+/**
+ * The instant a Photo is ordered by: its capture date (read as UTC, since it has no zone, the
+ * way the server's `taken_at` does), else its upload time.
+ */
+export function takenAt(photo: Photo): number {
+  return photo.captured_at ? Date.parse(`${photo.captured_at}Z`) : Date.parse(photo.created_at);
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+export const dayKeyOf = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+/**
+ * The calendar day a Photo is listed under (`YYYY-MM-DD`): the day of its capture date as the
+ * camera wrote it, else its upload day in the User's own time zone.
+ */
+export function dayKey(photo: Photo): string {
+  return photo.captured_at ? photo.captured_at.slice(0, 10) : dayKeyOf(new Date(photo.created_at));
+}
+
+/**
+ * Newest day first, then newest first by `takenAt`, then by id. The day leads because a photo
+ * with no capture date is listed under its local upload day, which `takenAt` alone (UTC) can
+ * order after an earlier day's capture.
+ */
+export function compareTaken(a: Photo, b: Photo): number {
+  const dayA = dayKey(a);
+  const dayB = dayKey(b);
+  if (dayA !== dayB) return dayA < dayB ? 1 : -1;
+  return takenAt(b) - takenAt(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+export type DayGroup = { day: string; photos: Photo[] };
+
+/** Photos grouped by day, newest day first, so a day is never split. */
+export function groupByDay(photos: Photo[]): DayGroup[] {
+  const groups = new Map<string, Photo[]>();
+  for (const photo of photos) {
+    const key = dayKey(photo);
+    const group = groups.get(key);
+    if (group) group.push(photo);
+    else groups.set(key, [photo]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([day, list]) => ({ day, photos: list }));
+}
+
 /*
  * Every read filters on `user_id` explicitly instead of trusting RLS alone, so
  * Photos made public later (an additive SELECT policy) never appear here.
  */
 
-/** `limit` of the User's Photos from `offset`, newest first. */
+/** `limit` of the User's Photos from `offset`, newest first by capture date (else upload date). */
 export async function listMyPhotos(
   supabase: SupabaseClient,
   userId: string,
@@ -40,7 +114,7 @@ export async function listMyPhotos(
     .from('photos')
     .select('*')
     .eq('user_id', userId)
-    .order('created_at', { ascending: false })
+    .order('taken_at', { ascending: false })
     .order('id', { ascending: false })
     .range(offset, offset + limit - 1);
   if (error) {
@@ -99,33 +173,31 @@ async function signPaths(
 }
 
 /**
- * Signed URLs for each Photo's gallery thumbnail: its Enhanced Image once
- * completed, else its Original. Keyed by photo id.
+ * Signed URLs for each Photo's gallery tile, keyed by photo id: its thumbnail when it has one,
+ * else the Enhanced Image of a completed photo (enhanced before thumbnails existed). The
+ * Original is never signed for a tile, so an in-progress or failed Photo without a thumbnail
+ * has no URL.
  */
 export async function signThumbnails(
   supabase: SupabaseClient,
   userId: string,
   photos: Photo[],
 ): Promise<Record<string, string>> {
-  const enhanced = photos.filter(
-    (p) => p.status === 'completed' && ownPath(userId, p.processed_path),
-  );
-  const originals = photos.filter(
-    (p) => !enhanced.includes(p) && ownPath(userId, p.original_path),
-  );
-  const [enhancedUrls, originalUrls] = await Promise.all([
-    signPaths(supabase, ENHANCED_BUCKET, enhanced.map((p) => p.processed_path as string)),
-    signPaths(supabase, ORIGINALS_BUCKET, originals.map((p) => p.original_path)),
-  ]);
+  const pathOf = (p: Photo): string | null => {
+    if (ownPath(userId, p.thumbnail_path)) return p.thumbnail_path;
+    if (p.status === 'completed' && ownPath(userId, p.processed_path)) return p.processed_path;
+    return null;
+  };
+  const wanted = photos.flatMap((p) => {
+    const path = pathOf(p);
+    return path ? [{ id: p.id, path }] : [];
+  });
+  const urls = await signPaths(supabase, ENHANCED_BUCKET, wanted.map((w) => w.path));
 
   const thumbnails: Record<string, string> = {};
-  for (const p of enhanced) {
-    const url = enhancedUrls.get(p.processed_path as string);
-    if (url) thumbnails[p.id] = url;
-  }
-  for (const p of originals) {
-    const url = originalUrls.get(p.original_path);
-    if (url) thumbnails[p.id] = url;
+  for (const w of wanted) {
+    const url = urls.get(w.path);
+    if (url) thumbnails[w.id] = url;
   }
   return thumbnails;
 }
@@ -167,7 +239,10 @@ export function applyPhotoChange(photos: Photo[], userId: string, change: PhotoC
   }
   const index = photos.findIndex((p) => p.id === row.id);
   if (index === -1) {
-    return change.eventType === 'INSERT' ? [row, ...photos] : photos;
+    if (change.eventType !== 'INSERT') return photos;
+    // Newest day first, as the gallery groups; an upload lands in Today.
+    const at = photos.findIndex((p) => compareTaken(row, p) < 0);
+    return at === -1 ? [...photos, row] : [...photos.slice(0, at), row, ...photos.slice(at)];
   }
   const next = photos.slice();
   next[index] = row;

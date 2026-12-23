@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import GalleryScreen from '@/app/(app)/index';
 import { ApiError } from '@/api/client';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { PickPhotoError, pickPhoto } from '@/lib/pickPhoto';
+import type { Photo } from '@/lib/photos';
+import { flat } from '@/test-utils/renderThemed';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { USER_ID, makePhoto } from '@/test-utils/fakeSupabase';
 import { mockRouter } from '@/test-utils/mockRouter';
@@ -37,31 +39,104 @@ const photos = [
   makePhoto({ id: 'cccccccc-0000-4000-8000-000000000001', status: 'completed' }),
   makePhoto({ id: 'cccccccc-0000-4000-8000-000000000002', status: 'processing' }),
 ];
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockApi.getQuota.mockResolvedValue(quota());
+const showPhotos = (list: Photo[], thumbnails: Record<string, string> = {}) =>
   jest.mocked(useMyPhotos).mockReturnValue({
-    photos,
-    thumbnails: {},
+    photos: list,
+    thumbnails,
     loading: false,
     error: null,
     hasMore: false,
     loadMore: jest.fn(),
     refresh: jest.fn(),
   });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockApi.getQuota.mockResolvedValue(quota());
+  showPhotos(photos);
 });
 
-it("lists the User's photos with their status", async () => {
-  await render(<GalleryScreen />);
-  expect(useMyPhotos).toHaveBeenCalledWith(USER_ID);
-  expect(screen.getByText('Enhanced')).toBeOnTheScreen();
-  expect(screen.getByText('Enhancing…')).toBeOnTheScreen();
+describe('tiles', () => {
+  const tile = (id: string, status: Photo['status'], extra: Partial<Photo> = {}) =>
+    makePhoto({ id: `dddddddd-0000-4000-8000-00000000000${id}`, status, ...extra });
+  const url = (p: Photo) => `https://signed.test/${p.id}`;
+
+  it.each([
+    ['queued', tile('1', 'pending'), 'Queued'],
+    ['enhancing', tile('2', 'processing'), 'Enhancing…'],
+    ['retrying (queued again)', tile('3', 'pending', { retry_count: 1 }), 'Retrying'],
+    ['retrying (enhancing again)', tile('4', 'processing', { retry_count: 2 }), 'Retrying'],
+    ['failed', tile('5', 'failed', { failure_reason: 'internal_error' }), 'Failed'],
+  ])('%s shows its badge and its thumbnail, dimmed or grey', async (_name, photo, badge) => {
+    showPhotos([photo], { [photo.id]: url(photo) });
+    await render(<GalleryScreen />);
+    expect(screen.getByText(badge)).toBeOnTheScreen();
+    expect(screen.getAllByText(/^(Queued|Enhancing…|Retrying|Failed)$/)).toHaveLength(1);
+    const image = screen.getByRole('button', { name: /^Photo from/ }).children[0];
+    const filter = typeof image === 'string' ? undefined : flat(image.props.style).filter;
+    expect(filter).toMatch(photo.status === 'failed' ? /grayscale/ : /brightness/);
+  });
+
+  it('an enhanced tile has no badge and no filter', async () => {
+    const photo = tile('6', 'completed');
+    showPhotos([photo], { [photo.id]: url(photo) });
+    await render(<GalleryScreen />);
+    expect(screen.queryByText(/^(Queued|Enhancing…|Retrying|Failed|Enhanced)$/)).toBeNull();
+    expect(screen.getByRole('button', { name: /, Enhanced$/ })).toBeOnTheScreen();
+    expect(screen.queryByTestId('tile-shimmer')).toBeNull();
+  });
+
+  it('shimmers while a tile has no image URL yet, keeping its badge', async () => {
+    showPhotos([tile('7', 'processing')]);
+    await render(<GalleryScreen />);
+    expect(screen.getByTestId('tile-shimmer')).toBeOnTheScreen();
+    expect(screen.getByText('Enhancing…')).toBeOnTheScreen();
+  });
+
+  it('a failed tile with no image URL is a grey well with its badge, not a shimmer', async () => {
+    showPhotos([tile('8', 'failed', { failure_reason: 'internal_error' })]);
+    await render(<GalleryScreen />);
+    expect(screen.queryByTestId('tile-shimmer')).toBeNull();
+    expect(screen.getByText('Failed')).toBeOnTheScreen();
+    const image = screen.getByRole('button', { name: /^Photo from/ }).children[0];
+    const filter = typeof image === 'string' ? undefined : flat(image.props.style).filter;
+    expect(filter).toMatch(/grayscale/);
+  });
+});
+
+describe('day headings', () => {
+  const at = (n: string, captured_at: string | null, created_at = new Date(2020, 4, 1, 12).toISOString()) =>
+    makePhoto({ id: `eeeeeeee-0000-4000-8000-00000000000${n}`, captured_at, created_at });
+  const headings = () => screen.getAllByTestId('day-heading');
+
+  it('groups by capture date, else by the local upload day, newest first', async () => {
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+    showPhotos([
+      at('1', null, now.toISOString()),
+      at('2', null, yesterday.toISOString()),
+      // Uploaded today, shot on 14 March 2020: listed under the day it was taken.
+      at('3', '2020-03-14T23:30:00', now.toISOString()),
+      // Uploaded 1 May 2020 (noon UTC), no capture date.
+      at('4', null),
+    ]);
+    await render(<GalleryScreen />);
+    const titles = ['Today', 'Yesterday', 'May 1, 2020', 'March 14, 2020'];
+    expect(headings()).toHaveLength(titles.length);
+    titles.forEach((title, i) => expect(within(headings()[i]).getByText(title)).toBeOnTheScreen());
+  });
+
+  it('counts the photos of a day under one heading', async () => {
+    showPhotos([at('1', '2020-03-14T10:00:00'), at('2', '2020-03-14T08:00:00'), at('3', '2020-03-13T08:00:00')]);
+    await render(<GalleryScreen />);
+    expect(headings()).toHaveLength(2);
+    expect(within(headings()[0]).getByText('2')).toBeOnTheScreen();
+  });
 });
 
 it('opens a photo', async () => {
   await render(<GalleryScreen />);
-  await fireEvent.press(screen.getByText('Enhanced'));
+  await fireEvent.press(screen.getByRole('button', { name: /, Enhanced$/ }));
   expect(mockRouter.push).toHaveBeenCalledWith({
     pathname: '/photos/[id]',
     params: { id: photos[0].id },
@@ -93,10 +168,19 @@ it('explains a rejected photo', async () => {
   expect(mockApi.uploadPhoto).not.toHaveBeenCalled();
 });
 
-it('invites a first upload when empty', async () => {
-  jest.mocked(useMyPhotos).mockReturnValue({ ...jest.mocked(useMyPhotos)(USER_ID), photos: [] });
+it('invites a first upload when empty, with the demo before/after and its own upload button', async () => {
+  showPhotos([]);
   await render(<GalleryScreen />);
-  expect(screen.getByText(/No photos yet/)).toBeOnTheScreen();
+  expect(screen.getByText('Bring the colour back to your dive photos')).toBeOnTheScreen();
+  expect(screen.getByTestId('before-after')).toBeOnTheScreen();
+  // The empty state carries the only upload button (no second one in a dock or toolbar).
+  expect(screen.getAllByRole('button', { name: /^Upload/ })).toHaveLength(1);
+
+  const file = new Blob(['x'], { type: 'image/jpeg' });
+  jest.mocked(pickPhoto).mockResolvedValueOnce({ file, name: 'first.jpg' });
+  mockApi.uploadPhoto.mockResolvedValueOnce({ id: 'new-id', status: 'pending' });
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload your first photo' }));
+  expect(mockApi.uploadPhoto).toHaveBeenCalledWith(file, 'first.jpg');
 });
 
 describe('upload limits', () => {

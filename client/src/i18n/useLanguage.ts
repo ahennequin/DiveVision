@@ -20,5 +20,15 @@ export function useLocale() {
     language,
     dateLocale,
     formatDateTime: (value: string | number | Date) => new Date(value).toLocaleString(dateLocale),
+    /** "20 December" (with the year when it is not this one); `day` is `YYYY-MM-DD`. */
+    formatDay: (day: string) => {
+      const [y, m, d] = day.split('-').map(Number);
+      const sameYear = y === new Date().getFullYear();
+      return new Date(y, m - 1, d).toLocaleDateString(dateLocale, {
+        day: 'numeric',
+        month: 'long',
+        ...(sameYear ? {} : { year: 'numeric' }),
+      });
+    },
   };
 }

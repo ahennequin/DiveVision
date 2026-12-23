@@ -111,6 +111,9 @@ function Shimmer({ styles }: { styles: ReturnType<typeof makeStyles> }) {
         duration: motion.shimmer,
         easing: Easing.bezier(...motion.easing),
         useNativeDriver: Platform.OS !== 'web',
+        // An endless loop must not hold an InteractionManager handle: FlatList waits for
+        // interactions to end before rendering past its first rows.
+        isInteraction: false,
       }),
     );
     loop.start();

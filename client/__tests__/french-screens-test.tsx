@@ -155,6 +155,10 @@ it('gallery, empty and with photos in every status', async () => {
   await render(<GalleryScreen />);
   expectNoEnglish();
 
+  showGallery({ photos: [] });
+  await screen.rerender(<GalleryScreen />);
+  expectNoEnglish();
+
   showGallery({
     photos: (['pending', 'processing', 'completed', 'failed'] as const).map((status, i) =>
       makePhoto({ id: `cccccccc-0000-4000-8000-00000000000${i}`, status }),

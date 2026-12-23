@@ -21,9 +21,8 @@ describe('useMyPhotos', () => {
     const { result, unmount } = await renderHook(() => useMyPhotos(USER_ID));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.photos).toEqual([pending]);
-    expect(result.current.thumbnails[pending.id]).toBe(
-      `https://signed.test/images/${pending.original_path}`,
-    );
+    expect(result.current.thumbnails[pending.id]).toBeUndefined();
+    expect(mockSupabase.signed.map((s) => s.bucket)).not.toContain('images');
 
     const completed = { ...pending, status: 'completed' as const, processed_path: processedPath };
     await act(async () => {
