@@ -5,9 +5,9 @@ export type ImageFile = { url: string; filename: string };
 export type ZipResult = { saved: string[]; failed: string[] };
 
 /**
- * What a platform can do with an image. The Photo screen only talks to this interface, so the
- * native camera roll and share sheet (ticket P3-4) plug in by implementing it in
- * `imageSaver.native.ts`; the screen does not change.
+ * What a platform can do with an image. The Photo screen and the gallery only talk to this
+ * interface, so the native camera roll and share sheet (ticket P3-4) plug in by implementing it in
+ * `imageSaver.native.ts`; the screens do not change.
  */
 export interface ImageSaver {
   /** Whether this platform can save an image to a file. Download buttons render only if true. */
