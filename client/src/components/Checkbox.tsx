@@ -48,6 +48,9 @@ export function Checkbox({ checked, onChange, label, disabled }: Props) {
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled: !!disabled }}
+      // react-native-web ignores `accessibilityState`; without this the web build never
+      // exposes whether the box is ticked.
+      aria-checked={checked}
       disabled={disabled}
       onPress={() => onChange(!checked)}
       {...focusProps}
