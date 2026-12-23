@@ -17,6 +17,9 @@ synchronous `setState` in render/effects).
 - Routes live in `src/app/`; everything else (components, hooks, data access) lives outside it.
 - Reads go to Supabase with an explicit `user_id` filter (`src/lib/photos.ts`); writes go
   through the generated API client (`src/api/`). Never add a client-side Supabase write.
+  The one exception is the auth profile: `auth.updateUser` stores the "Send anonymous error
+  reports" choice in the User's auth metadata (`src/lib/errorReporting.ts`), like sign-up; it never
+  touches a table. The device keeps a copy for signed-out use.
 - Only public config (`EXPO_PUBLIC_*`) may reach the client; never the service-role key.
 - `src/api/schema.d.ts` and `openapi.json` are generated (`npm run api:update`); CI fails if
   they are stale.

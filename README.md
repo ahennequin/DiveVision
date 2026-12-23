@@ -207,7 +207,8 @@ scrubbed this way.
 
 - **Owner action at deployment:** point an external uptime check (any hosted monitor) at
   `https://<api host>/healthz`, so an outage is noticed even when the host is down.
-- **Owner action at deployment:** create the Sentry project (EU region) and set `SENTRY_DSN`.
+- **Owner action at deployment:** create the Sentry project (EU region) and set `SENTRY_DSN` (and
+  `CLIENT_SENTRY_DSN` for the web client's reports; see `client/README.md`).
 - The reverse proxy in front of the API **must enforce a request body limit**. The API rejects
   photos over 25 MiB (`MAX_UPLOAD_BYTES`), but only after the whole multipart body has been
   received and spooled, so it does not protect against huge requests. Set the proxy limit

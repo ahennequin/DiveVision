@@ -7,12 +7,20 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator } from 'react-native';
 
+import { AppErrorBoundary, RouteCrashScreen } from '@/components/CrashScreen';
 import { Centered } from '@/components/ui';
 import { Text } from '@/components/Text';
 import { AuthProvider, useSession } from '@/lib/auth';
 import { configResult } from '@/lib/config';
+import { applyAccountChoice, initErrorReporting } from '@/lib/errorReporting';
 import { useAppFonts } from '@/theme/fonts';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+
+// Reports unhandled errors when a DSN is configured and the User has not opted out.
+initErrorReporting();
+
+// Expo Router's boundary for a route that throws; `AppErrorBoundary` covers the rest.
+export const ErrorBoundary = RouteCrashScreen;
 
 // Keep the native splash screen up until the typefaces are loaded (a no-op where there is none).
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -25,7 +33,9 @@ export default function RootLayout() {
   if (!fontsReady) return null;
   return (
     <ThemeProvider>
-      <ThemedRoot />
+      <AppErrorBoundary>
+        <ThemedRoot />
+      </AppErrorBoundary>
     </ThemeProvider>
   );
 }
@@ -57,6 +67,9 @@ function RootNavigator() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const { session, loading } = useSession();
+  // The account's choice about error reports wins over the device copy once it is known.
+  const accountMetadata = session?.user.user_metadata;
+  useEffect(() => applyAccountChoice(accountMetadata), [accountMetadata]);
 
   if (loading) {
     return (

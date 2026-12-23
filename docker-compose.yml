@@ -75,6 +75,8 @@ services:
         EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_KEY}
         # Where the browser reaches the api (not a compose-internal hostname).
         EXPO_PUBLIC_API_URL: ${CLIENT_API_URL:-http://localhost:8000}
+        # Optional: the client's error reports (the same DSN as SENTRY_DSN is fine).
+        EXPO_PUBLIC_SENTRY_DSN: ${CLIENT_SENTRY_DSN:-}
     ports:
       - "8081:80"
     restart: unless-stopped

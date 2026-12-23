@@ -85,8 +85,17 @@ const en = {
     showOriginal: 'Show the original',
     showEnhanced: 'Show the enhanced photo',
   },
+  crash: {
+    title: 'Something went wrong',
+    body: 'The page hit an unexpected error. Your photos are safe.',
+    reload: 'Reload',
+    back: 'Back to my photos',
+  },
   account: {
     title: 'Account',
+    errorReports: 'Send anonymous error reports',
+    errorReportsHint:
+      'When the app crashes, a report without your name, email, photos or links helps me fix it.',
     signedInAs: 'Signed in as',
     signOut: 'Sign out',
     deleteHeading: 'Delete account',
