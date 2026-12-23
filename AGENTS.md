@@ -9,7 +9,8 @@ DiveVision has two current strands of work — see `README.md` for the full pict
    Transformer, CE-VAE), benchmarked via MLflow on the LSUI/UIEB datasets.
 2. **App serving the U-Shape model**: FastAPI (`divevision/src/app/main.py`) plus an arq
    enhancement worker (`divevision/src/app/worker.py`), and one Expo client in `client/` (web
-   first; not yet published to app stores). No social features or geolocation exist yet.
+   first; not yet published to app stores). No social features exist yet; the only location data is the
+   capture date and GPS position of each photo, stored (owner-only) but not shown.
 
 ## Repo layout
 

@@ -113,5 +113,5 @@ _Avoid_: state, progress
 ## Out of scope
 
 - Choosing among Enhancement Models in the app: it serves U-Shape only.
-- Social features (sharing Photos publicly, geolocation). If added, only Enhanced Images would be
+- Social features (sharing Photos publicly, showing or matching a Photo's stored location). If added, only Enhanced Images would be
   shareable, never Originals.

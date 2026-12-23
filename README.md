@@ -9,7 +9,7 @@ has two current strands of work:
    MLflow against the LSUI and UIEB datasets.
 2. **App serving the tested models** — early stage: a backend plus one Expo client (web first,
    mobile later) where Users upload underwater photos and compare them with their U-Shape
-   Transformer enhancement. Social-network features and photo geolocation are **future work**,
+   Transformer enhancement. Social-network features and showing or sharing photo locations are **future work**,
    not part of the current scope.
 
 ## What exists today
@@ -40,7 +40,7 @@ has two current strands of work:
   inference over pretrained checkpoints is implemented).
 - Publishing the Expo client to the app stores (EAS Build/Submit), hosting its web build,
   choosing among Enhancement Models in the app, and a leaderboard page.
-- Social-network features and photo geolocation — explicitly out of scope until the above lands.
+- Social-network features and showing or sharing photo locations — explicitly out of scope until the above lands.
 
 ## Installation
 
@@ -141,6 +141,12 @@ EXIF, next to it; null for Photos enhanced before thumbnails existed or whose th
 be stored) or `failed` (with `failure_reason` `unreadable_image` or `internal_error`). While a
 photo is `pending`/`processing`, a `retry_count` above 0 means the server hit a problem and is
 retrying on its own; see `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
+
+At upload the API also reads the Original's EXIF capture date and GPS position and stores them on
+the `photos` row as `captured_at` (the camera's local time as written, no time zone assumed),
+`latitude` and `longitude`; each is null when the photo has none, when its EXIF is unreadable
+(the upload still succeeds), and for photos uploaded before they existed. Owner-only like the rest
+of the row; the Enhanced Image and the thumbnail carry none of it.
 
 The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
 without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds

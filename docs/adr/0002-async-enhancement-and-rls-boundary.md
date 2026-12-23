@@ -46,3 +46,7 @@ through the API (the #4 redesign chose "stay synchronous, no job queue"). For th
 
 Policies are additive on purpose: public sharing later is a new column plus an extra SELECT
 policy on `photos`/`processedimages`, never on `images` (Originals may carry GPS/EXIF data).
+
+The capture date and GPS position read from an Original's EXIF at upload live on the `photos` row
+(`captured_at`, `latitude`, `longitude`), under the same owner-only SELECT and no client writes;
+the Enhanced Image and thumbnail stay EXIF-free.

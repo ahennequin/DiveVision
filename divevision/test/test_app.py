@@ -87,6 +87,13 @@ def storage(monkeypatch):
         lambda photo_id: calls["deleted_rows"].append(photo_id) or True,
     )
     monkeypatch.setattr(supabase_api, "photo_is_gone", lambda photo_id: False)
+    calls["metadata"] = []
+    monkeypatch.setattr(
+        supabase_api,
+        "record_photo_metadata",
+        lambda photo_id, metadata: calls["metadata"].append((photo_id, metadata))
+        or True,
+    )
     return calls
 
 
@@ -627,3 +634,104 @@ def test_ping_redis_pings_and_closes_its_client(monkeypatch, error):
             asyncio.run(main._ping_redis())
     redis.ping.assert_awaited_once()
     redis.__aexit__.assert_awaited_once()
+
+
+# -- capture metadata ------------------------------------------------------------
+
+
+def _exif_jpeg(exif_data: dict, gps: dict | None = None, exif_ifd: dict | None = None):
+    exif = Image.Exif()
+    for tag, value in exif_data.items():
+        exif[tag] = value
+    if exif_ifd is not None:
+        exif[0x8769] = exif_ifd
+    if gps is not None:
+        exif[0x8825] = gps
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 16)).save(buffer, "JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+TAKEN = {0x9003: "2026:12:20 14:05:09"}
+GPS = {1: "N", 2: (43.0, 17.0, 30.0), 3: "W", 4: (5.0, 22.0, 0.0)}
+
+
+def _stored_metadata(storage):
+    [(_, row)] = storage["metadata"]
+    return row
+
+
+def test_upload_stores_capture_date_and_position(signed_in, queue, storage):
+    response = _upload(_exif_jpeg({}, gps=GPS, exif_ifd=TAKEN), "a.jpg", "image/jpeg")
+    assert response.status_code == 202
+    row = _stored_metadata(storage)
+    assert row["captured_at"] == "2026-12-20T14:05:09"  # as written, no zone
+    assert row["latitude"] == pytest.approx(43 + 17 / 60 + 30 / 3600)
+    assert row["longitude"] == pytest.approx(-(5 + 22 / 60))
+
+
+def test_upload_stores_capture_date_without_position(signed_in, queue, storage):
+    assert _upload(_exif_jpeg({}, exif_ifd=TAKEN), "a.jpg", "image/jpeg").is_success
+    assert _stored_metadata(storage) == {
+        "captured_at": "2026-12-20T14:05:09",
+        "latitude": None,
+        "longitude": None,
+    }
+
+
+def test_upload_without_exif_stores_null_metadata(signed_in, queue, storage):
+    assert _upload(_image_bytes()).status_code == 202
+    assert _stored_metadata(storage) == {
+        "captured_at": None,
+        "latitude": None,
+        "longitude": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "exif_ifd, gps",
+    [
+        ({0x9003: "not a date"}, {1: "N", 2: (1.0, 2.0), 3: "E", 4: (1.0, 2.0)}),
+        ({0x9003: "2026:13:45 99:99:99"}, {1: "X", 2: (1.0, 0.0, 0.0), 3: "E"}),
+        (
+            {0x9003: b"\xff\xfe"},
+            {1: "N", 2: (91.0, 0.0, 0.0), 3: "E", 4: (0.0, 0.0, 0.0)},
+        ),
+        (
+            {0x9003: 12345},
+            {1: "N", 2: (1000.0, 0.0, 0.0), 3: "E", 4: (1.0, 0.0, 0.0)},
+        ),
+    ],
+)
+def test_upload_with_malformed_exif_still_succeeds_with_null_metadata(
+    signed_in, queue, storage, exif_ifd, gps
+):
+    response = _upload(
+        _exif_jpeg({}, gps=gps, exif_ifd=exif_ifd), "a.jpg", "image/jpeg"
+    )
+    assert response.status_code == 202
+    assert _stored_metadata(storage) == {
+        "captured_at": None,
+        "latitude": None,
+        "longitude": None,
+    }
+    assert len(queue.jobs) == 1
+
+
+def test_upload_with_truncated_exif_still_succeeds(signed_in, queue, storage):
+    good = _exif_jpeg({}, gps=GPS, exif_ifd=TAKEN)
+    # Corrupt the EXIF segment (just after SOI + APP1 header) but keep a valid JPEG.
+    broken = good[:14] + b"\x00" * 24 + good[38:]
+    assert _upload(broken, "a.jpg", "image/jpeg").status_code == 202
+    assert len(storage["metadata"]) == 1
+    assert len(queue.jobs) == 1
+
+
+def test_upload_still_enhances_when_metadata_cannot_be_recorded(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "record_photo_metadata", lambda *a: False)
+    assert _upload(
+        _exif_jpeg({}, gps=GPS, exif_ifd=TAKEN), "a.jpg", "image/jpeg"
+    ).is_success
+    assert len(queue.jobs) == 1

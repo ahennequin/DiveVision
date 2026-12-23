@@ -876,6 +876,23 @@ def test_make_thumbnail_carries_no_exif_or_gps():
     assert b"DiveCam" not in out
 
 
+def test_enhanced_image_and_thumbnail_of_a_geotagged_original_carry_no_gps():
+    exif = Image.Exif()
+    exif[0x8825] = {1: "N", 2: (43.0, 17.0, 30.0), 3: "E", 4: (5.0, 22.0, 0.0)}
+    exif[0x8769] = {0x9003: "2026:12:20 14:05:09"}
+    original = _encode(Image.new("RGB", (800, 600)), exif=exif)
+    assert Image.open(io.BytesIO(original)).getexif().get_ifd(0x8825)
+
+    enhanced = enhancement.enhance_image(FakeModel(), original)
+    thumbnail = enhancement.make_thumbnail(enhanced)
+
+    for out in (enhanced, thumbnail):
+        image = Image.open(io.BytesIO(out))
+        assert image.getexif().get_ifd(0x8825) == {}
+        assert image.getexif().get_ifd(0x8769) == {}
+        assert "exif" not in image.info
+
+
 def test_thumbnail_of_enhanced_image_keeps_the_exif_orientation_applied():
     stored = Image.new("RGB", (1024, 512))
     exif = Image.Exif()

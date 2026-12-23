@@ -311,6 +311,11 @@ def _update_photo(photo_id: str, values: dict) -> bool:
         return bool(response.data)
 
 
+def record_photo_metadata(photo_id: str, metadata: dict) -> bool:
+    """Store the capture date and position read from the Original's EXIF."""
+    return _update_photo(photo_id, metadata)
+
+
 def mark_photo_processing(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "processing"})
 
