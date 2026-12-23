@@ -139,6 +139,8 @@ def test_backfill_thumbnails_against_the_real_schema(admin, user):
     """The `thumbnail_path` column exists, and the backfill fills it and storage."""
     from divevision.src.app import backfill_thumbnails
 
+    uploaded = []
+
     def completed(thumbnail_path=None):
         photo_id = str(uuid.uuid4())
         processed = f"{user}/{photo_id}.jpg"
@@ -153,6 +155,7 @@ def test_backfill_thumbnails_against_the_real_schema(admin, user):
                 "model_name": "U-Shape",
             }
         ).execute()
+        uploaded.append(processed)
         admin.storage.from_("processedimages").upload(
             path=processed,
             file=_png(),
@@ -169,19 +172,24 @@ def test_backfill_thumbnails_against_the_real_schema(admin, user):
             .data[0]["thumbnail_path"]
         )
 
-    todo = completed()
-    done = completed(thumbnail_path="already.jpg")
-    other = _photo(admin, user, "pending", CUTOFF)
+    try:
+        todo = completed()
+        done = completed(thumbnail_path="already.jpg")
+        other = _photo(admin, user, "pending", CUTOFF)
 
-    dry = backfill_thumbnails.run(dry_run=True)
-    assert dry.found >= 1 and thumbnail_path(todo) is None
+        dry = backfill_thumbnails.run(dry_run=True)
+        assert dry.found >= 1 and thumbnail_path(todo) is None
 
-    counts = backfill_thumbnails.run()
-    assert counts.failed == 0 and counts.done >= 1
-    assert thumbnail_path(todo) == f"{user}/{todo}_thumb.jpg"
-    assert thumbnail_path(done) == "already.jpg"
-    assert thumbnail_path(other) is None
-    names = [e["name"] for e in admin.storage.from_("processedimages").list(user)]
-    assert f"{todo}_thumb.jpg" in names
+        counts = backfill_thumbnails.run()
+        assert counts.failed == 0 and counts.done >= 1
+        assert thumbnail_path(todo) == f"{user}/{todo}_thumb.jpg"
+        assert thumbnail_path(done) == "already.jpg"
+        assert thumbnail_path(other) is None
+        names = [e["name"] for e in admin.storage.from_("processedimages").list(user)]
+        assert f"{todo}_thumb.jpg" in names
 
-    assert backfill_thumbnails.run().found == 0  # idempotent
+        assert backfill_thumbnails.run().found == 0  # idempotent
+    finally:
+        admin.storage.from_("processedimages").remove(
+            uploaded + [p.replace(".jpg", "_thumb.jpg") for p in uploaded]
+        )
