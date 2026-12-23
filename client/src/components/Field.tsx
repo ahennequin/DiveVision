@@ -48,7 +48,9 @@ const makeStyles = ({ colors }: Theme) =>
       minHeight: sizes.field,
       paddingHorizontal: space[3],
       color: colors.text,
-      // The focus ring replaces the browser's own outline.
+      // The focus ring replaces the browser's own outline. A non-`auto` style is needed too:
+      // Chrome draws its `outline-style: auto` focus ring whatever the width.
+      outlineStyle: 'solid',
       outlineWidth: 0,
     },
     toggle: {

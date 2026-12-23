@@ -326,5 +326,11 @@ describe('focus ring on the web', () => {
     expect(flat(screen.getByLabelText('Email').parent?.props.style).outlineColor).toBe(
       colorsOf('dark').primary,
     );
+    // The browser's own ring is switched off: Chrome still paints an `auto`-style outline at
+    // width 0, which showed as a second, black ring inside the primary one.
+    expect(flat(screen.getByLabelText('Email').props.style)).toMatchObject({
+      outlineStyle: 'solid',
+      outlineWidth: 0,
+    });
   });
 });
