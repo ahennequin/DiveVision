@@ -39,6 +39,10 @@ const makeStyles = ({ colors }: Theme) =>
       borderRadius: Platform.OS === 'web' ? radii.tileWeb : radii.tile,
       backgroundColor: colors.well,
       cursor: 'pointer',
+      // The focus ring is the overlay below; the browser's own `auto` outline would add a second
+      // ring around the tile.
+      outlineStyle: 'solid',
+      outlineWidth: 0,
     },
     pressed: { transform: [{ scale: states.pressedScale }] },
     selectedInset: {
@@ -144,10 +148,11 @@ export function Tile({
   const styles = useThemedStyles(makeStyles);
   const { focused, focusProps } = useFocusRing();
   const filter =
+    // A CSS filter string: React Native parses it too, while react-native-web drops the array form.
     state === 'waiting'
-      ? [{ brightness: states.waitingBrightness }, { saturate: states.waitingSaturation }]
+      ? `brightness(${states.waitingBrightness}) saturate(${states.waitingSaturation})`
       : state === 'failed'
-        ? [{ grayscale: 1 }, { brightness: states.failedBrightness }]
+        ? `grayscale(1) brightness(${states.failedBrightness})`
         : undefined;
   return (
     <Pressable

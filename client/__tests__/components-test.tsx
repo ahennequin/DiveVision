@@ -155,6 +155,26 @@ describe.each(SCHEMES)('shared components in the %s look', (scheme) => {
     expect(screen.getByTestId('tile-shimmer')).toBeOnTheScreen();
   });
 
+  it('Tile dims a waiting photo and greys out a failed one with a CSS filter string', async () => {
+    // A string, not React Native's array form, which react-native-web silently drops, leaving
+    // waiting and failed photos at full colour on the web. Values: the `states` tokens.
+    await renderIn(
+      scheme,
+      <>
+        <Tile accessibilityLabel="Ready" uri="https://t.test/a" onPress={noop} />
+        <Tile accessibilityLabel="Waiting" uri="https://t.test/b" state="waiting" onPress={noop} />
+        <Tile accessibilityLabel="Failed" uri="https://t.test/c" state="failed" onPress={noop} />
+      </>,
+    );
+    const photoFilter = (name: string) => {
+      const photo = screen.getByRole('button', { name }).children[0];
+      return typeof photo === 'string' ? undefined : flat(photo?.props.style).filter;
+    };
+    expect(photoFilter('Ready')).toBeUndefined();
+    expect(photoFilter('Waiting')).toBe('brightness(0.5) saturate(0.75)');
+    expect(photoFilter('Failed')).toBe('grayscale(1) brightness(0.55)');
+  });
+
   it('DayHeading shows the day, the count and "Select day"', async () => {
     const onPress = jest.fn();
     await renderIn(
@@ -315,7 +335,8 @@ describe('focus ring on the web', () => {
       borderWidth: 2,
       borderColor: colorsOf('dark').primary,
     });
-    expect(flat(tile().props.style).outlineWidth).toBeUndefined();
+    // No second ring from the browser: Chrome paints its `auto` outline unless the style is set.
+    expect(flat(tile().props.style)).toMatchObject({ outlineStyle: 'solid', outlineWidth: 0 });
     await fireEvent(tile(), 'blur', {});
     expect(screen.queryByTestId('tile-focus-ring')).toBeNull();
   });
