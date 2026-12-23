@@ -1,9 +1,11 @@
+import type { LucideIcon } from 'lucide-react-native';
 import { ActivityIndicator, Platform, Pressable } from 'react-native';
 
 import { useThemedStyles, useTheme, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { borderWidths, radii, sizes, space, states } from '@/theme/tokens';
 import { useFocusRing } from '@/theme/useFocusRing';
 
+import { Icon } from './Icon';
 import { Text } from './Text';
 
 export type ButtonVariant = 'primary' | 'alt' | 'ghost' | 'quiet' | 'danger' | 'dangerQuiet';
@@ -19,6 +21,8 @@ type Props = {
   busy?: boolean;
   /** Grow to the width of the parent (the default in a column); false hugs the label. */
   fill?: boolean;
+  /** A Lucide icon before the label. */
+  icon?: LucideIcon;
 };
 
 const makeStyles = ({ colors }: Theme) =>
@@ -41,6 +45,7 @@ const makeStyles = ({ colors }: Theme) =>
     disabled: { opacity: states.disabledOpacity },
     pressed: { transform: [{ scale: states.pressedScale }] },
     hug: { alignSelf: 'flex-start' },
+    afterIcon: { marginLeft: space[2] },
   }) satisfies StyleMap;
 
 /** Label colours per variant, as `Text` tones. */
@@ -67,6 +72,7 @@ export function Button({
   disabled,
   busy,
   fill = true,
+  icon,
 }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -98,9 +104,12 @@ export function Button({
       {busy ? (
         <ActivityIndicator color={colors[tone]} />
       ) : (
-        <Text variant="bodyStrong" tone={tone}>
-          {label}
-        </Text>
+        <>
+          {icon ? <Icon icon={icon} color={tone} /> : null}
+          <Text variant="bodyStrong" tone={tone} style={icon ? styles.afterIcon : null}>
+            {label}
+          </Text>
+        </>
       )}
     </Pressable>
   );
