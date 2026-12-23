@@ -9,6 +9,11 @@ jest
   .spyOn(require('react-native').Image, 'getSize')
   .mockImplementation((...args: unknown[]) => (args[1] as (w: number, h: number) => void)(400, 300));
 
+// Tests run without motion: the reveal and the shimmer are still. Tests of the motion override this.
+jest
+  .spyOn(require('react-native').AccessibilityInfo, 'isReduceMotionEnabled')
+  .mockResolvedValue(true);
+
 // Jest's node environment has no (usable) localStorage; the language is remembered in this one.
 const memory = new Map<string, string>();
 Object.defineProperty(globalThis, 'localStorage', {

@@ -30,7 +30,7 @@ has two current strands of work:
   `POST /leaderboard/` used by the benchmark pipeline to record scores. See
   `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
 - **An Expo client** (`client/`, web first): sign up/in, upload a photo, follow its status live,
-  compare before/after, browse a gallery of my photos, delete a photo or my account. Its typed
+  compare before/after, download or share the result, browse a gallery of my photos, delete a photo or my account. Its typed
   API client is generated from FastAPI's OpenAPI schema. See `client/README.md`.
 - **Tests** for the models and the FastAPI app (`divevision/test/`).
 

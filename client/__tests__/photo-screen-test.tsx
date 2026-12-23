@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ApiError } from '@/api/client';
+import { AppError } from '@/i18n/errors';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { usePhoto } from '@/lib/usePhoto';
@@ -13,6 +14,19 @@ jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter
 jest.mock('@/lib/api', () => ({ getApi: () => mockApi }));
 jest.mock('@/lib/auth', () => ({ useUserId: () => require('@/test-utils/fakeSupabase').USER_ID }));
 jest.mock('@/lib/usePhoto', () => ({ usePhoto: jest.fn() }));
+const mockSaver = {
+  canDownload: true,
+  canShare: true,
+  download: jest.fn(),
+  prepareShare: jest.fn(),
+};
+const openShare = jest.fn();
+// A getter: the mock factory runs before `mockSaver` is initialised.
+jest.mock('@/lib/imageSaver', () => ({
+  get imageSaver() {
+    return mockSaver;
+  },
+}));
 jest.mock('@/lib/photoEvents', () => ({ notifyPhotoDeleted: jest.fn() }));
 
 const photo = makePhoto();
@@ -28,6 +42,10 @@ const show = (overrides: Partial<ReturnType<typeof usePhoto>>) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  Object.assign(mockSaver, { canDownload: true, canShare: true });
+  mockSaver.download.mockResolvedValue(undefined);
+  openShare.mockResolvedValue(undefined);
+  mockSaver.prepareShare.mockResolvedValue(openShare);
   mockSearchParams.id = photo.id;
 });
 
@@ -61,10 +79,131 @@ it('explains a failed enhancement', async () => {
   expect(screen.getByText(/Enhancement failed/)).toBeOnTheScreen();
 });
 
+const completed = () =>
+  show({
+    photo: { ...photo, status: 'completed', created_at: '2026-12-20T14:32:09Z' },
+    images: { original: 'https://signed.test/original', enhanced: 'https://signed.test/enhanced' },
+  });
+
+describe('download and share', () => {
+  it.each(['pending', 'processing', 'failed'] as const)(
+    'offers no Download or Share while the photo is %s, only the Original',
+    async (status) => {
+      show({ photo: { ...photo, status } });
+      await render(<PhotoScreen />);
+      expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Download the original' })).toBeOnTheScreen();
+    },
+  );
+
+  it('downloads the Enhanced Image as a JPEG with a readable name', async () => {
+    completed();
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Download' }));
+    expect(mockSaver.download).toHaveBeenCalledWith({
+      url: 'https://signed.test/enhanced',
+      filename: 'divevision-2026-12-20-1432-enhanced.jpg',
+    });
+  });
+
+  it('downloads the Original from the quiet link', async () => {
+    completed();
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Download the original' }));
+    expect(mockSaver.download).toHaveBeenCalledWith({
+      url: 'https://signed.test/original',
+      filename: 'divevision-2026-12-20-1432-original.jpg',
+    });
+  });
+
+  it('shares the Enhanced Image where the browser can share files', async () => {
+    completed();
+    await render(<PhotoScreen />);
+    expect(mockSaver.prepareShare).toHaveBeenCalledWith({
+      url: 'https://signed.test/enhanced',
+      filename: 'divevision-2026-12-20-1432-enhanced.jpg',
+    });
+    const button = screen.getByRole('button', { name: 'Share' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await fireEvent.press(button);
+    expect(openShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the image to share cannot be fetched, and fetches it again', async () => {
+    completed();
+    mockSaver.prepareShare.mockRejectedValueOnce(new AppError('errors.image.fetchFailed'));
+    await render(<PhotoScreen />);
+    const button = screen.getByRole('button', { name: 'Share' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await fireEvent.press(button);
+    expect(
+      await screen.findByText('Could not get the image. Check your connection and try again.'),
+    ).toBeOnTheScreen();
+    expect(openShare).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockSaver.prepareShare).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not prepare a share for a photo that is not completed', async () => {
+    show({ photo: { ...photo, status: 'processing' } });
+    await render(<PhotoScreen />);
+    expect(mockSaver.prepareShare).not.toHaveBeenCalled();
+  });
+
+  it('hides Share where the browser cannot share files', async () => {
+    mockSaver.canShare = false;
+    completed();
+    await render(<PhotoScreen />);
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeOnTheScreen();
+  });
+
+  it('offers nothing to save on a platform with no saver yet', async () => {
+    Object.assign(mockSaver, { canDownload: false, canShare: false });
+    completed();
+    await render(<PhotoScreen />);
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download the original' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete photo' })).toBeOnTheScreen();
+  });
+
+  it('says so when the image cannot be fetched, and lets the User try again', async () => {
+    completed();
+    mockSaver.download.mockRejectedValueOnce(new AppError('errors.image.fetchFailed'));
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Download' }));
+    expect(
+      await screen.findByText('Could not get the image. Check your connection and try again.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Could not get the image. Check your connection and try again.'),
+      ).toBeNull(),
+    );
+    expect(mockSaver.download).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the buttons from firing twice while one save is under way', async () => {
+    completed();
+    let finish: () => void = () => {};
+    mockSaver.download.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Download' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Download the original' }));
+    expect(mockSaver.download).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+  });
+});
+
 it('handles a photo that does not exist', async () => {
   show({ photo: null, notFound: true });
   await render(<PhotoScreen />);
-  expect(screen.getByText('This photo does not exist.')).toBeOnTheScreen();
+  expect(screen.getByText('This photo does not exist')).toBeOnTheScreen();
+  expect(screen.getByText('It may have been deleted.')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Back to my photos' }));
+  expect(mockRouter.replace).toHaveBeenCalledWith('/');
 });
 
 it('deletes the photo through the API after confirmation', async () => {
