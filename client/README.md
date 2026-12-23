@@ -10,7 +10,7 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | Route          | File                          | What it does                                                          |
 | -------------- | ----------------------------- | --------------------------------------------------------------------- |
 | `/sign-in`     | `src/app/sign-in.tsx`         | Sign in or sign up (email + password, Supabase Auth). Sign-up is open. |
-| `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web). |
+| `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web); on the web, select completed Photos and download their Enhanced Images as one zip (`fflate`). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete. |
 | `/account`     | `src/app/(app)/account.tsx`   | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
 

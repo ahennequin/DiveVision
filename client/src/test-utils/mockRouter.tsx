@@ -15,6 +15,9 @@ export const mockSearchParams: Record<string, string> = {};
 export const mockFocus = { focused: true };
 
 export const mockExpoRouter = {
+  Stack: Object.assign(({ children }: { children?: ReactNode }) => children ?? null, {
+    Screen: () => null,
+  }),
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockSearchParams,
   useIsFocused: () => mockFocus.focused,
