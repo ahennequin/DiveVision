@@ -31,6 +31,7 @@ import { notifyPhotoDeleted } from "@/lib/photoEvents";
 import { isInProgress, type Neighbours } from "@/lib/photos";
 import { swipeDirection, usePhotoNavigation } from "@/lib/usePhotoNavigation";
 import { useMyPhotos } from "@/lib/useMyPhotos";
+import { useSharedGallery, type GalleryList } from "@/lib/sharedGallery";
 import { usePhoto } from "@/lib/usePhoto";
 import {
   useTheme,
@@ -46,13 +47,23 @@ const revealed = new Set<string>();
 
 /**
  * The Photo screen. Previous/next move through the gallery's Photos (the same list and order as the
- * gallery): arrows in the top bar, a horizontal swipe on phones, the arrow keys on the web.
+ * gallery): arrows in the top bar, a horizontal swipe on phones, the arrow keys on the web. Opened
+ * from the gallery it reuses the gallery's list; opened from a link it loads the list itself.
  */
 export default function PhotoScreen() {
+  const shared = useSharedGallery(useUserId());
+  return shared ? <Navigable gallery={shared} /> : <ColdNavigable />;
+}
+
+function ColdNavigable() {
+  const gallery = useMyPhotos(useUserId(), { thumbnails: false });
+  return <Navigable gallery={gallery} />;
+}
+
+function Navigable({ gallery }: { gallery: GalleryList }) {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const userId = useUserId();
   const { breakpoint } = useLayout();
-  const { photos, hasMore, loading, error, loadMore } = useMyPhotos(userId);
+  const { photos, hasMore, loading, error, loadMore } = gallery;
   const { neighbours, previous, next } = usePhotoNavigation(photos, id);
   // The position needs the whole gallery ("3 / 12"), so keep paging until it is all here (or a
   // page fails: no retrying in a loop).
@@ -108,12 +119,9 @@ export default function PhotoScreen() {
 }
 
 const fill = { flex: 1 } as const;
-// On the web a horizontal swipe would also trigger the browser's own overscroll back/forward
-// navigation; keep horizontal gestures for the screen and leave vertical scrolling to the browser.
-const webSwipe = {
-  overscrollBehaviorX: "none",
-  touchAction: "pan-y",
-} as unknown as ViewStyle;
+// On the web a horizontal swipe would also trigger the browser's own back/forward gesture; keep
+// horizontal gestures for the screen and leave vertical scrolling and pinch-zoom to the browser.
+const webSwipe = { touchAction: "pan-y pinch-zoom" } as unknown as ViewStyle;
 
 function PhotoView({
   id,

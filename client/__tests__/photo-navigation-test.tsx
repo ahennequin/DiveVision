@@ -4,11 +4,12 @@ import { Dimensions, Platform, StyleSheet } from 'react-native';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { setLanguage } from '@/i18n';
 import { galleryOrder, neighboursOf } from '@/lib/photos';
+import { useShareGallery, type GalleryList } from '@/lib/sharedGallery';
 import { SWIPE_DISTANCE, swipeDirection } from '@/lib/usePhotoNavigation';
 import { usePhoto } from '@/lib/usePhoto';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import type { Photo } from '@/lib/photos';
-import { makePhoto } from '@/test-utils/fakeSupabase';
+import { USER_ID, makePhoto } from '@/test-utils/fakeSupabase';
 import { MockTopBar, mockRouter, mockSearchParams, mockTopBar } from '@/test-utils/mockRouter';
 
 jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
@@ -161,6 +162,70 @@ describe('arrows in the top bar', () => {
   });
 });
 
+describe('the gallery list it moves through', () => {
+  // The gallery screen, mounted under the Photo screen, offering its list.
+  const Gallery = ({ list }: { list: GalleryList }) => {
+    useShareGallery(USER_ID, list);
+    return null;
+  };
+  const galleryList = (photos: Photo[], extra: Partial<GalleryList> = {}): GalleryList => ({
+    photos,
+    hasMore: false,
+    loading: false,
+    error: null,
+    loadMore,
+    ...extra,
+  });
+  const WithGallery = ({ list, photoOpen = true }: { list: GalleryList; photoOpen?: boolean }) => (
+    <>
+      <Gallery list={list} />
+      {photoOpen ? <Screen /> : null}
+    </>
+  );
+  // The gallery is on screen first; the Photo is opened from it.
+  const openFromGallery = async (list: GalleryList) => {
+    const view = await render(<WithGallery list={list} photoOpen={false} />);
+    await act(async () => view.rerender(<WithGallery list={list} />));
+    return view;
+  };
+
+  it("is the mounted gallery's own list, not a second load of it", async () => {
+    open(2);
+    await openFromGallery(galleryList(gallery));
+    expect(screen.getByText('2 / 3')).toBeOnTheScreen();
+    expect(useMyPhotos).not.toHaveBeenCalled();
+  });
+
+  it("pages the gallery's own list until the position is complete", async () => {
+    open(2);
+    await openFromGallery(galleryList(gallery, { hasMore: true }));
+    expect(loadMore).toHaveBeenCalled();
+    expect(useMyPhotos).not.toHaveBeenCalled();
+  });
+
+  it('follows the gallery when the open Photo is deleted', async () => {
+    open(2);
+    const view = await openFromGallery(galleryList(gallery));
+    expect(screen.getByText('2 / 3')).toBeOnTheScreen();
+    jest.mocked(usePhoto).mockReturnValue({
+      photo: null,
+      images: { original: null, enhanced: null },
+      loading: false,
+      notFound: true,
+      error: null,
+    });
+    await act(async () => view.rerender(<WithGallery list={galleryList([gallery[0], gallery[2]])} />));
+    expect(screen.queryByRole('button', { name: 'Next photo' })).toBeNull();
+  });
+
+  it('is loaded without thumbnails when the Photo is opened from a link', async () => {
+    open(2);
+    await render(<Screen />);
+    expect(useMyPhotos).toHaveBeenCalledWith(USER_ID, { thumbnails: false });
+    expect(screen.getByText('2 / 3')).toBeOnTheScreen();
+  });
+});
+
 describe('a Photo deleted while open', () => {
   it('leaves the not-found screen without arrows', async () => {
     open(2);
@@ -255,7 +320,8 @@ describe('swipe on phones', () => {
   });
 
   it('keeps the browser from turning a swipe into history back/forward on the web only', async () => {
-    const webStyle = { overscrollBehaviorX: 'none', touchAction: 'pan-y' };
+    // Vertical scrolling and pinch-zoom stay with the browser; only horizontal panning is taken.
+    const webStyle = { touchAction: 'pan-y pinch-zoom' };
     open(2);
     const view = await render(<Screen />);
     expect(StyleSheet.flatten(screen.getByTestId('photo-swipe').props.style)).not.toMatchObject(

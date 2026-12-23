@@ -22,6 +22,7 @@ import { useLocale } from '@/i18n/useLanguage';
 import { useUserId } from '@/lib/auth';
 import { imageSaver } from '@/lib/imageSaver';
 import { photoFilename } from '@/lib/photoFilename';
+import { useShareGallery } from '@/lib/sharedGallery';
 import { getSupabase } from '@/lib/supabase';
 import { assetFromFile, pickPhotos, toResults } from '@/lib/pickPhoto';
 import { demoPair } from '@/lib/demoPair';
@@ -88,8 +89,9 @@ export default function GalleryScreen() {
   const userId = useUserId();
   const router = useRouter();
   const focused = useIsFocused();
-  const { photos, thumbnails, loading, error, hasMore, loadMore, refresh: refreshPhotos } =
-    useMyPhotos(userId);
+  const gallery = useMyPhotos(userId);
+  const { photos, thumbnails, loading, error, hasMore, loadMore, refresh: refreshPhotos } = gallery;
+  useShareGallery(userId, gallery);
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<unknown>(null);
   const { limit, near, now, refresh: refreshQuota, refuse } = useUploadLimit();
