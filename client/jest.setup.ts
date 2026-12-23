@@ -23,4 +23,13 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 // Screens render in the default (English) interface; i18n tests override what they need.
 jest.mock('expo-sqlite/localStorage/install', () => ({}));
-import '@/i18n';
+const i18n = (require('@/i18n') as typeof import('@/i18n')).default;
+
+// A `t()` call for a key that no resource defines (a typo, a dynamic `status.${status}` with a new
+// value) fails whichever test renders it. Lookups that pass their own `defaultValue` are intended.
+i18n.options.saveMissing = true;
+i18n.options.missingKeyHandler = (_lngs, _ns, key, _fallback, _update, options) => {
+  if ((options as { defaultValue?: unknown } | undefined)?.defaultValue === undefined) {
+    throw new Error(`Missing translation key: ${key}`);
+  }
+};

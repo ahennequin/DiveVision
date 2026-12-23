@@ -5,7 +5,6 @@ import { initReactI18next } from 'react-i18next';
 import {
   DEFAULT_LANGUAGE,
   LANGUAGES,
-  getLanguage,
   isLanguageCode,
   type LanguageCode,
 } from './languages';
@@ -37,11 +36,6 @@ void i18n.use(initReactI18next).init({
 export async function setLanguage(code: LanguageCode): Promise<void> {
   writeStoredLanguage(code);
   await i18n.changeLanguage(code);
-}
-
-/** The `Intl` locale for dates and times in the current language. */
-export function currentDateLocale(): string {
-  return getLanguage(i18n.language).dateLocale;
 }
 
 export default i18n;

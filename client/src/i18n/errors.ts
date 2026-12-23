@@ -22,9 +22,6 @@ const AUTH_CODES = new Set([
   'signup_disabled',
 ]);
 
-const isNetworkError = (e: unknown) =>
-  e instanceof TypeError || (e instanceof Error && e.name === 'AbortError');
-
 /**
  * Client-written text for an error, never the server's sentence: an API error is looked up by
  * its `code`, then its status; auth failures by their Supabase code; anything else is generic.
@@ -37,9 +34,6 @@ export function describeError(t: TFunction, error: unknown): string {
   }
   if (error instanceof AppError) {
     return t(error.i18nKey);
-  }
-  if (isNetworkError(error)) {
-    return t('errors.network');
   }
   return t('errors.generic');
 }

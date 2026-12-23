@@ -17,7 +17,6 @@ export default function RootLayout() {
         <Text style={{ fontSize: 18, fontWeight: '600', color: colors.text }}>
           {t('config.notConfigured')}
         </Text>
-        <Text style={{ color: colors.muted, textAlign: 'center' }}>{t('config.hint')}</Text>
         {/* A developer diagnostic (variable names), not interface text, so it is not translated. */}
         <Text style={{ color: colors.muted, textAlign: 'center' }}>{configResult.error}</Text>
       </Centered>

@@ -12,7 +12,6 @@ const fr: Translation = {
   },
   config: {
     notConfigured: "DiveVision n'est pas configuré",
-    hint: "Cette copie de l'application a été construite sans ses réglages. Contactez la personne qui l'exploite.",
   },
   signIn: {
     signInTitle: 'Connexion',
@@ -75,7 +74,6 @@ const fr: Translation = {
   },
   errors: {
     generic: "Une erreur s'est produite. Veuillez réessayer.",
-    network: 'Impossible de joindre DiveVision. Vérifiez votre connexion et réessayez.',
     api: {
       status: {
         400: 'La requête a été refusée. Veuillez réessayer.',

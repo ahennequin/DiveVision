@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AccountScreen from '@/app/(app)/account';
 import SignInScreen from '@/app/sign-in';
 import { LanguagePicker } from '@/components/LanguagePicker';
-import i18n, { setLanguage } from '@/i18n';
+import { setLanguage } from '@/i18n';
 
 jest.mock('@/lib/auth', () => ({
   signIn: jest.fn(),
@@ -94,23 +94,5 @@ describe('language picker', () => {
     await fireEvent.press(screen.getByRole('button'));
     expect(screen.getByRole('menuitem', { name: 'English', selected: true })).toBeOnTheScreen();
     expect(screen.getByRole('menuitem', { name: 'Français', selected: false })).toBeOnTheScreen();
-  });
-});
-
-describe('dates', () => {
-  it('use the chosen language locale', async () => {
-    const { useLocale } = require('@/i18n/useLanguage') as typeof import('@/i18n/useLanguage');
-    let format!: (value: string) => string;
-    function Probe() {
-      format = useLocale().formatDateTime;
-      return null;
-    }
-    await render(<Probe />);
-    const iso = '2026-03-04T15:30:00Z';
-    expect(format(iso)).toBe(new Date(iso).toLocaleString('en-GB'));
-    await act(() => setLanguage('fr'));
-    expect(format(iso)).toBe(new Date(iso).toLocaleString('fr-FR'));
-    expect(format(iso)).not.toBe(new Date(iso).toLocaleString('en-GB'));
-    expect(i18n.language).toBe('fr');
   });
 });

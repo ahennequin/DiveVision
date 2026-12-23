@@ -10,7 +10,6 @@ const en = {
   },
   config: {
     notConfigured: 'DiveVision is not configured',
-    hint: 'This copy of the app was built without its settings. Please contact whoever runs it.',
   },
   signIn: {
     signInTitle: 'Sign in',
@@ -73,7 +72,6 @@ const en = {
   },
   errors: {
     generic: 'Something went wrong. Please try again.',
-    network: 'Could not reach DiveVision. Check your connection and try again.',
     api: {
       status: {
         400: 'The request was refused. Please try again.',

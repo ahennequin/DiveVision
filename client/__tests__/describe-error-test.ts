@@ -40,7 +40,7 @@ describe('describeError', () => {
       'Something went wrong. Please try again.',
     );
     expect(describeError(t, new TypeError('Failed to fetch'))).toBe(
-      'Could not reach DiveVision. Check your connection and try again.',
+      'Something went wrong. Please try again.',
     );
   });
 
