@@ -366,15 +366,24 @@ async def upload_photo(
     ):
         logger.warning("Could not record the Original thumbnail of photo %s", photo_id)
 
+    preview_path = await run_in_threadpool(
+        supabase_api.store_original_preview, photo_id, contents, original_path
+    )
+    if preview_path and not await run_in_threadpool(
+        supabase_api.record_original_preview_path, photo_id, preview_path
+    ):
+        logger.warning("Could not record the Original preview of photo %s", photo_id)
+
     async def discard_objects() -> None:
         await run_in_threadpool(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )
-        if thumbnail_path:
+        derived = [path for path in (thumbnail_path, preview_path) if path]
+        if derived:
             await run_in_threadpool(
                 supabase_api.delete_images,
                 supabase_api.PROCESSED_IMAGES_BUCKET,
-                [thumbnail_path],
+                derived,
             )
 
     # The row is visible before the object exists, so the photo or account can

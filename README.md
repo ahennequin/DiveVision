@@ -141,7 +141,12 @@ EXIF, next to it; null for Photos enhanced before thumbnails existed or whose th
 be stored) or `failed` (with `failure_reason` `unreadable_image` or `internal_error`). At upload
 the API also stores `original_thumbnail_path`, the same kind of thumbnail made from the Original
 (EXIF orientation applied, no EXIF), so the gallery can show a photo that is still processing or
-failed; it is null for photos uploaded before it existed or whose thumbnail could not be stored. While a
+failed; it is null for photos uploaded before it existed or whose thumbnail could not be stored.
+The Photo screen shows ~1600 px EXIF-free JPEG previews (about 300 kB) instead of the full-size
+files: `original_preview_path` (made by the API at upload) and `preview_path` (made by the worker
+with the Enhanced Image), in the `processedimages` bucket. The client loads the full-size files only
+when the User downloads or shares them, and falls back to them for photos that have no preview
+(uploaded before previews existed, or whose preview could not be stored; there is no backfill yet). While a
 photo is `pending`/`processing`, a `retry_count` above 0 means the server hit a problem and is
 retrying on its own; see `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
 

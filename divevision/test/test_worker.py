@@ -23,6 +23,7 @@ PHOTO_ID = "22222222-2222-2222-2222-222222222222"
 ORIGINAL_PATH = f"user-123/{PHOTO_ID}.jpg"
 PROCESSED_PATH = f"user-123/{PHOTO_ID}.jpg"
 THUMBNAIL_PATH = f"user-123/{PHOTO_ID}_thumb.jpg"
+PREVIEW_PATH = f"user-123/{PHOTO_ID}_preview.jpg"
 
 
 class FakeModel:
@@ -63,6 +64,7 @@ def photos(monkeypatch):
                 "original_path": ORIGINAL_PATH,
                 "processed_path": None,
                 "thumbnail_path": None,
+                "preview_path": None,
                 "retry_count": 0,
                 "failure_reason": None,
             }
@@ -102,12 +104,13 @@ def photos(monkeypatch):
     monkeypatch.setattr(
         supabase_api,
         "mark_photo_completed",
-        lambda photo_id, processed_path, thumbnail_path=None: update(
+        lambda photo_id, processed_path, thumbnail_path=None, preview_path=None: update(
             photo_id,
             status="completed",
             retry_count=0,
             processed_path=processed_path,
             thumbnail_path=thumbnail_path,
+            preview_path=preview_path,
         ),
     )
     monkeypatch.setattr(
@@ -152,6 +155,52 @@ def test_process_photo_stores_a_thumbnail_next_to_the_enhanced_image(photos):
     stored = (supabase_api.PROCESSED_IMAGES_BUCKET, THUMBNAIL_PATH)
     assert photos["content_types"][stored] == "image/jpeg"
     assert Image.open(io.BytesIO(photos["objects"][stored])).format == "JPEG"
+
+
+def test_process_photo_stores_a_1600_px_preview_without_gps(photos):
+    big = io.BytesIO()
+    exif = Image.Exif()
+    exif.get_ifd(0x8825)[1] = "N"
+    Image.new("RGB", (2400, 1200)).save(big, "JPEG", exif=exif)
+    photos["objects"][(supabase_api.IMAGES_BUCKET, ORIGINAL_PATH)] = big.getvalue()
+
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
+
+    assert photos["rows"][PHOTO_ID]["preview_path"] == PREVIEW_PATH
+    stored = (supabase_api.PROCESSED_IMAGES_BUCKET, PREVIEW_PATH)
+    assert photos["content_types"][stored] == "image/jpeg"
+    preview = Image.open(io.BytesIO(photos["objects"][stored]))
+    assert preview.format == "JPEG"
+    assert preview.size == (1600, 800)
+    assert dict(preview.getexif()) == {}
+
+
+@pytest.mark.parametrize("fails", ["upload", "make"])
+def test_process_photo_completes_without_a_preview_when_it_cannot_be_stored(
+    photos, monkeypatch, fails
+):
+    if fails == "upload":
+        real_upload = supabase_api.upload_image
+        monkeypatch.setattr(
+            supabase_api,
+            "upload_image",
+            lambda file, bucket, path, *a, **kw: path != PREVIEW_PATH
+            and real_upload(file, bucket, path, *a, **kw),
+        )
+    else:
+
+        def broken(enhanced):
+            raise OSError("cannot write")
+
+        monkeypatch.setattr(supabase_api, "make_preview", broken)
+
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
+
+    row = photos["rows"][PHOTO_ID]
+    assert row["processed_path"] == PROCESSED_PATH
+    assert row["thumbnail_path"] == THUMBNAIL_PATH
+    assert row["preview_path"] is None
+    assert (supabase_api.PROCESSED_IMAGES_BUCKET, PREVIEW_PATH) not in photos["objects"]
 
 
 @pytest.mark.parametrize("fails", ["upload", "make"])
@@ -265,6 +314,7 @@ def test_process_photo_removes_output_when_photo_deleted_mid_job(photos, monkeyp
     assert (supabase_api.PROCESSED_IMAGES_BUCKET, THUMBNAIL_PATH) not in photos[
         "objects"
     ]
+    assert (supabase_api.PROCESSED_IMAGES_BUCKET, PREVIEW_PATH) not in photos["objects"]
 
 
 def _failing_lookup(photo_id):
@@ -970,6 +1020,93 @@ def test_store_original_thumbnail_is_none_when_it_cannot_be_made_or_stored(
     assert (
         supabase_api.store_original_thumbnail("p", b"not an image", "u/a.png") is None
     )
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [((3200, 1600), (1600, 800)), ((1000, 800), (1000, 800))],
+)
+def test_make_preview_caps_the_long_edge_at_1600(size, expected):
+    preview = Image.open(
+        io.BytesIO(enhancement.make_preview(_image_bytes(size=size)))
+    )
+
+    assert preview.format == "JPEG"
+    assert preview.size == expected
+
+
+def test_previews_of_a_geotagged_original_carry_no_exif_or_gps():
+    exif = Image.Exif()
+    exif[0x010F] = "DiveCam"
+    exif[0x8825] = {1: "N", 2: (43.0, 17.0, 30.0), 3: "E", 4: (5.0, 22.0, 0.0)}
+    exif[0x8769] = {0x9003: "2026:12:20 14:05:09"}
+    original = _encode(Image.new("RGB", (2400, 1800)), exif=exif)
+    assert Image.open(io.BytesIO(original)).getexif().get_ifd(0x8825)
+
+    enhanced = enhancement.enhance_image(FakeModel(), original)
+    for out in (
+        enhancement.make_original_preview(original),
+        enhancement.make_preview(enhanced),
+    ):
+        image = Image.open(io.BytesIO(out))
+        assert max(image.size) == 1600
+        assert dict(image.getexif()) == {}
+        assert image.getexif().get_ifd(0x8825) == {}
+        assert not {"exif", "xmp", "comment"} & set(image.info)
+        assert b"DiveCam" not in out
+
+
+def test_original_preview_applies_the_exif_orientation():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways; displays rotated 90° clockwise
+    original = _encode(Image.new("RGB", (3200, 1600)), exif=exif)
+
+    preview = Image.open(io.BytesIO(enhancement.make_original_preview(original)))
+
+    assert preview.size == (800, 1600)
+
+
+def test_original_preview_of_a_png_with_alpha_is_a_jpeg():
+    buffer = io.BytesIO()
+    Image.new("RGBA", (64, 64), (0, 0, 0, 0)).save(buffer, "PNG")
+
+    preview = Image.open(io.BytesIO(enhancement.make_original_preview(buffer.getvalue())))
+
+    assert preview.format == "JPEG"
+    assert preview.mode == "RGB"
+
+
+def test_store_previews_upload_next_to_the_thumbnails(monkeypatch):
+    uploads = []
+    monkeypatch.setattr(
+        supabase_api,
+        "upload_image",
+        lambda file, bucket, path, content_type, upsert=False: uploads.append(
+            (bucket, path, content_type, upsert)
+        )
+        or True,
+    )
+
+    original = supabase_api.store_original_preview(
+        "photo-1", _image_bytes(), "user-123/a.png"
+    )
+    enhanced = supabase_api.store_preview("photo-1", _image_bytes(), "user-123/a.png")
+
+    assert original == "user-123/a_orig_preview.jpg"
+    assert enhanced == "user-123/a_preview.jpg"
+    bucket = supabase_api.PROCESSED_IMAGES_BUCKET
+    assert uploads == [
+        (bucket, original, "image/jpeg", True),
+        (bucket, enhanced, "image/jpeg", True),
+    ]
+
+
+def test_store_previews_are_none_when_they_cannot_be_made_or_stored(monkeypatch):
+    monkeypatch.setattr(supabase_api, "upload_image", lambda *a, **kw: False)
+    assert supabase_api.store_original_preview("p", _image_bytes(), "u/a.png") is None
+    assert supabase_api.store_preview("p", _image_bytes(), "u/a.png") is None
+    assert supabase_api.store_original_preview("p", b"not an image", "u/a.png") is None
+    assert supabase_api.store_preview("p", b"not an image", "u/a.png") is None
 
 
 def test_thumbnail_of_enhanced_image_keeps_the_exif_orientation_applied():

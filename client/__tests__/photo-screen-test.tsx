@@ -69,6 +69,60 @@ it('shows the before/after comparison once enhanced', async () => {
   });
 });
 
+it('shows the previews, not the full-size images, when the Photo has them', async () => {
+  show({
+    photo: { ...photo, status: 'completed' },
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: 'https://signed.test/enhanced',
+      originalPreview: 'https://signed.test/original-preview',
+      enhancedPreview: 'https://signed.test/enhanced-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  expect(screen.getByTestId('before-image').props.source).toEqual({
+    uri: 'https://signed.test/original-preview',
+  });
+  expect(screen.getByTestId('after-image').props.source).toEqual({
+    uri: 'https://signed.test/enhanced-preview',
+  });
+});
+
+it('downloads the full-size files, not the previews', async () => {
+  show({
+    photo: { ...photo, status: 'completed' },
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: 'https://signed.test/enhanced',
+      originalPreview: 'https://signed.test/original-preview',
+      enhancedPreview: 'https://signed.test/enhanced-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  await fireEvent.press(screen.getByText('Download'));
+  expect(mockSaver.download).toHaveBeenCalledWith(
+    expect.objectContaining({ url: 'https://signed.test/enhanced' }),
+  );
+  await fireEvent.press(screen.getByText('Download the original'));
+  expect(mockSaver.download).toHaveBeenLastCalledWith(
+    expect.objectContaining({ url: 'https://signed.test/original' }),
+  );
+});
+
+it('shows the Original preview while the enhancement is queued', async () => {
+  show({
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: null,
+      originalPreview: 'https://signed.test/original-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  expect(screen.getByTestId('original-image').props.source).toEqual({
+    uri: 'https://signed.test/original-preview',
+  });
+});
+
 it('shows the Original while the enhancement is queued', async () => {
   show({});
   await render(<PhotoScreen />);

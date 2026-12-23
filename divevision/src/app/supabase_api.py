@@ -11,7 +11,9 @@ from dotenv import load_dotenv
 from divevision.src.app.enhancement import (
     ENHANCED_CONTENT_TYPE,
     ENHANCED_EXTENSION,
+    make_original_preview,
     make_original_thumbnail,
+    make_preview,
     make_thumbnail,
 )
 
@@ -40,6 +42,16 @@ def thumbnail_path_for(original_path: str) -> str:
 def original_thumbnail_path_for(original_path: str) -> str:
     """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_orig_thumb.jpg`."""
     return f"{original_path.rsplit('.', 1)[0]}_orig_thumb.{ENHANCED_EXTENSION}"
+
+
+def preview_path_for(original_path: str) -> str:
+    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_preview.jpg`."""
+    return f"{original_path.rsplit('.', 1)[0]}_preview.{ENHANCED_EXTENSION}"
+
+
+def original_preview_path_for(original_path: str) -> str:
+    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_orig_preview.jpg`."""
+    return f"{original_path.rsplit('.', 1)[0]}_orig_preview.{ENHANCED_EXTENSION}"
 
 
 # PostgREST's `max_rows` (supabase/config.toml) and Storage's per-request
@@ -179,6 +191,53 @@ def store_original_thumbnail(
     return None
 
 
+def store_preview(photo_id: str, enhanced: bytes, original_path: str) -> str | None:
+    """Store the Photo screen preview of `enhanced`; return its path, or None.
+
+    Best effort, like `store_thumbnail`: without it the Photo screen falls back
+    to the full-size Enhanced Image.
+    """
+    preview_path = preview_path_for(original_path)
+    try:
+        if upload_image(
+            make_preview(enhanced),
+            PROCESSED_IMAGES_BUCKET,
+            preview_path,
+            ENHANCED_CONTENT_TYPE,
+            upsert=True,
+        ):
+            return preview_path
+    except Exception:
+        logger.exception("Could not make the preview of photo %s", photo_id)
+        return None
+    logger.warning("Could not store the preview of photo %s", photo_id)
+    return None
+
+
+def store_original_preview(
+    photo_id: str, original: bytes, original_path: str
+) -> str | None:
+    """Store the Photo screen preview of the Original; return its path, or None.
+
+    Best effort: without it the Photo screen falls back to the full-size Original.
+    """
+    preview_path = original_preview_path_for(original_path)
+    try:
+        if upload_image(
+            make_original_preview(original),
+            PROCESSED_IMAGES_BUCKET,
+            preview_path,
+            ENHANCED_CONTENT_TYPE,
+            upsert=True,
+        ):
+            return preview_path
+    except Exception:
+        logger.exception("Could not make the Original preview of photo %s", photo_id)
+        return None
+    logger.warning("Could not store the Original preview of photo %s", photo_id)
+    return None
+
+
 def download_image(bucket: str, path: str) -> bytes | None:
     try:
         return get_admin_client().storage.from_(bucket).download(path)
@@ -212,10 +271,15 @@ def _delete_photo_objects(photos: list[dict]) -> None:
     processed.update(p["processed_path"] for p in photos if p["processed_path"])
     processed.update(thumbnail_path_for(path) for path in originals)
     processed.update(original_thumbnail_path_for(path) for path in originals)
-    processed.update(p["thumbnail_path"] for p in photos if p.get("thumbnail_path"))
-    processed.update(
-        p["original_thumbnail_path"] for p in photos if p.get("original_thumbnail_path")
-    )
+    processed.update(preview_path_for(path) for path in originals)
+    processed.update(original_preview_path_for(path) for path in originals)
+    for column in (
+        "thumbnail_path",
+        "original_thumbnail_path",
+        "preview_path",
+        "original_preview_path",
+    ):
+        processed.update(p[column] for p in photos if p.get(column))
     delete_images(PROCESSED_IMAGES_BUCKET, sorted(processed))
 
 
@@ -357,6 +421,11 @@ def record_original_thumbnail_path(photo_id: str, path: str) -> bool:
     return _update_photo(photo_id, {"original_thumbnail_path": path})
 
 
+def record_original_preview_path(photo_id: str, path: str) -> bool:
+    """Record where the Original's preview is stored (best effort)."""
+    return _update_photo(photo_id, {"original_preview_path": path})
+
+
 def mark_photo_processing(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "processing"})
 
@@ -367,7 +436,10 @@ def record_photo_retry(photo_id: str, retry_count: int) -> bool:
 
 
 def mark_photo_completed(
-    photo_id: str, processed_path: str, thumbnail_path: str | None = None
+    photo_id: str,
+    processed_path: str,
+    thumbnail_path: str | None = None,
+    preview_path: str | None = None,
 ) -> bool:
     return _update_photo(
         photo_id,
@@ -376,6 +448,7 @@ def mark_photo_completed(
             "retry_count": 0,
             "processed_path": processed_path,
             "thumbnail_path": thumbnail_path,
+            "preview_path": preview_path,
         },
     )
 
@@ -480,7 +553,8 @@ def delete_account(user_id: str) -> bool:
             page = (
                 client.table("photos")
                 .select(
-                    "original_path, processed_path, thumbnail_path, original_thumbnail_path"
+                    "original_path, processed_path, thumbnail_path, "
+                    "original_thumbnail_path, preview_path, original_preview_path"
                 )
                 .eq("user_id", user_id)
                 .order("id")

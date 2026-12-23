@@ -7,6 +7,7 @@ import {
   getMyPhoto,
   listMyPhotos,
   signEnhancedImages,
+  previewOf,
   signPhotoImages,
   signThumbnails,
   subscribeToMyPhotos,
@@ -151,7 +152,61 @@ describe('signing image URLs', () => {
     await expect(signPhotoImages(supabase.client, USER_ID, completed)).resolves.toEqual({
       original: `https://signed.test/images/${completed.original_path}`,
       enhanced: `https://signed.test/processedimages/${completed.processed_path}`,
+      originalPreview: null,
+      enhancedPreview: null,
     });
+  });
+
+  it('signs the previews of a completed photo along with the full-size images', async () => {
+    const withPreviews = makePhoto({
+      ...completed,
+      preview_path: `${USER_ID}/aaaaaaaa-0000-4000-8000-000000000003_preview.jpg`,
+      original_preview_path: `${USER_ID}/aaaaaaaa-0000-4000-8000-000000000003_orig_preview.jpg`,
+    });
+    const supabase = fakeSupabase();
+    const images = await signPhotoImages(supabase.client, USER_ID, withPreviews);
+    expect(images).toEqual({
+      original: `https://signed.test/images/${withPreviews.original_path}`,
+      enhanced: `https://signed.test/processedimages/${withPreviews.processed_path}`,
+      originalPreview: `https://signed.test/processedimages/${withPreviews.original_preview_path}`,
+      enhancedPreview: `https://signed.test/processedimages/${withPreviews.preview_path}`,
+    });
+    expect(previewOf(images, 'original')).toBe(images.originalPreview);
+    expect(previewOf(images, 'enhanced')).toBe(images.enhancedPreview);
+  });
+
+  it('falls back to the full-size image when a photo has no preview', async () => {
+    const supabase = fakeSupabase();
+    const images = await signPhotoImages(supabase.client, USER_ID, completed);
+    expect(previewOf(images, 'original')).toBe(images.original);
+    expect(previewOf(images, 'enhanced')).toBe(images.enhanced);
+  });
+
+  it('shows the Original preview of a photo still being enhanced, with no Enhanced one', async () => {
+    const waiting = makePhoto({
+      ...mine,
+      original_preview_path: `${USER_ID}/${mine.id}_orig_preview.jpg`,
+      preview_path: `${USER_ID}/${mine.id}_preview.jpg`,
+    });
+    const supabase = fakeSupabase();
+    const images = await signPhotoImages(supabase.client, USER_ID, waiting);
+    expect(images.originalPreview).toBe(
+      `https://signed.test/processedimages/${waiting.original_preview_path}`,
+    );
+    expect(images.enhancedPreview).toBeNull();
+  });
+
+  it("refuses to sign previews outside the User's folder", async () => {
+    const stray = makePhoto({
+      ...completed,
+      preview_path: `${OTHER_USER_ID}/x_preview.jpg`,
+      original_preview_path: `${OTHER_USER_ID}/x_orig_preview.jpg`,
+    });
+    const supabase = fakeSupabase();
+    const images = await signPhotoImages(supabase.client, USER_ID, stray);
+    expect(images.originalPreview).toBeNull();
+    expect(images.enhancedPreview).toBeNull();
+    expect(supabase.signed.flatMap((s) => s.paths)).not.toContain(`${OTHER_USER_ID}/x_preview.jpg`);
   });
 
   it('has no Enhanced Image before completion', async () => {

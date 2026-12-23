@@ -14,6 +14,10 @@ export type Photo = {
   thumbnail_path: string | null;
   /** The gallery thumbnail of the Original, same bucket; null before it existed or if it failed. */
   original_thumbnail_path: string | null;
+  /** The ~1600 px preview of the Enhanced Image the Photo screen shows; null before previews existed or if it failed. */
+  preview_path: string | null;
+  /** The ~1600 px preview of the Original, same bucket; null before it existed or if it failed. */
+  original_preview_path: string | null;
   model_name: string;
   created_at: string;
   /** The EXIF capture date as the camera wrote it, with no time zone; null if the photo had none. */
@@ -233,26 +237,57 @@ export async function signThumbnails(
   return thumbnails;
 }
 
-export type PhotoImages = { original: string | null; enhanced: string | null };
+export type PhotoImages = {
+  /** The full-size Original and Enhanced Image: what Download, Share and "Download the original" save. */
+  original: string | null;
+  enhanced: string | null;
+  /**
+   * The ~1600 px previews the Photo screen shows. A Photo without one (uploaded before previews
+   * existed, or whose preview failed) has none: show the full-size image then (`previewOf`).
+   */
+  originalPreview?: string | null;
+  enhancedPreview?: string | null;
+};
 
-/** Signed URLs for one Photo's Original and (once completed) Enhanced Image. */
+/** What the Photo screen shows for an image: its preview when it has one, else the full-size file. */
+export function previewOf(images: PhotoImages, which: 'original' | 'enhanced'): string | null {
+  return (which === 'original' ? images.originalPreview : images.enhancedPreview) ?? images[which];
+}
+
+/**
+ * Signed URLs for one Photo's Original and (once completed) Enhanced Image, and for the previews
+ * the Photo screen shows in place of them. Signing only makes a link: nothing is downloaded
+ * until the browser loads one.
+ */
 export async function signPhotoImages(
   supabase: SupabaseClient,
   userId: string,
   photo: Photo,
 ): Promise<PhotoImages> {
   const hasEnhanced = photo.status === 'completed' && ownPath(userId, photo.processed_path);
-  const [original, enhanced] = await Promise.all([
+  const originalPreviewPath = ownPath(userId, photo.original_preview_path)
+    ? photo.original_preview_path
+    : null;
+  const enhancedPreviewPath =
+    hasEnhanced && ownPath(userId, photo.preview_path) ? photo.preview_path : null;
+  const none = Promise.resolve(new Map<string, string>());
+  const [original, enhanced, previews] = await Promise.all([
     ownPath(userId, photo.original_path)
       ? signPaths(supabase, ORIGINALS_BUCKET, [photo.original_path])
-      : Promise.resolve(new Map<string, string>()),
-    hasEnhanced
-      ? signPaths(supabase, ENHANCED_BUCKET, [photo.processed_path as string])
-      : Promise.resolve(new Map<string, string>()),
+      : none,
+    hasEnhanced ? signPaths(supabase, ENHANCED_BUCKET, [photo.processed_path as string]) : none,
+    // Both previews live in the Enhanced bucket, next to the thumbnails.
+    signPaths(
+      supabase,
+      ENHANCED_BUCKET,
+      [originalPreviewPath, enhancedPreviewPath].filter((path): path is string => path !== null),
+    ),
   ]);
   return {
     original: original.get(photo.original_path) ?? null,
     enhanced: hasEnhanced ? (enhanced.get(photo.processed_path as string) ?? null) : null,
+    originalPreview: originalPreviewPath ? (previews.get(originalPreviewPath) ?? null) : null,
+    enhancedPreview: enhancedPreviewPath ? (previews.get(enhancedPreviewPath) ?? null) : null,
   };
 }
 
