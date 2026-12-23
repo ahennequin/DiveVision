@@ -348,7 +348,7 @@ async def upload_photo(
         raise HTTPException(status_code=502, detail="Could not store the photo")
 
     # Best effort: a photo without a date or position, or whose row cannot be
-    # updated, is still enhanced; the gallery then falls back to `created_at`.
+    # updated, is still enhanced.
     metadata = await run_in_threadpool(extract_metadata, contents)
     if not await run_in_threadpool(
         supabase_api.record_photo_metadata, photo_id, metadata.as_row()
