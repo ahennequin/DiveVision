@@ -12,7 +12,7 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | `/sign-in`     | `src/app/sign-in.tsx`         | Sign in or sign up (email + password, Supabase Auth). Sign-up is open. |
 | `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload a photo.          |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete. |
-| `/account`     | `src/app/(app)/account.tsx`   | Change language; sign out; delete my account (and every Photo).       |
+| `/account`     | `src/app/(app)/account.tsx`   | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
 
 `src/app/_layout.tsx` guards the routes with `Stack.Protected`: without a session only
 `/sign-in` exists, with one only the `(app)` group does.
