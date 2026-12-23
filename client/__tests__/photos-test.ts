@@ -1,3 +1,4 @@
+import type { Photo } from '@/lib/photos';
 import {
   applyPhotoChange,
   dayKey,
@@ -76,6 +77,54 @@ describe('signing image URLs', () => {
     expect(supabase.signed).toEqual([
       { bucket: 'processedimages', paths: [withThumbnail.thumbnail_path] },
     ]);
+  });
+
+  it('signs the Original thumbnail, never the Original, for an in-progress or failed photo', async () => {
+    const thumb = (n: string) =>
+      `${USER_ID}/aaaaaaaa-0000-4000-8000-00000000001${n}_orig_thumb.jpg`;
+    const photos = ['pending', 'processing', 'failed'].map((status, i) =>
+      makePhoto({
+        id: `aaaaaaaa-0000-4000-8000-00000000001${i}`,
+        status: status as Photo['status'],
+        original_thumbnail_path: thumb(String(i)),
+      }),
+    );
+    const supabase = fakeSupabase();
+    const urls = await signThumbnails(supabase.client, USER_ID, photos);
+    expect(urls).toEqual(
+      Object.fromEntries(
+        photos.map((p) => [
+          p.id,
+          `https://signed.test/processedimages/${p.original_thumbnail_path}`,
+        ]),
+      ),
+    );
+    expect(supabase.signed).toEqual([
+      { bucket: 'processedimages', paths: photos.map((p) => p.original_thumbnail_path) },
+    ]);
+  });
+
+  it('prefers the Enhanced thumbnail once completed', async () => {
+    const done = makePhoto({
+      id: 'aaaaaaaa-0000-4000-8000-000000000020',
+      status: 'completed',
+      processed_path: `${USER_ID}/x.jpg`,
+      thumbnail_path: `${USER_ID}/x_thumb.jpg`,
+      original_thumbnail_path: `${USER_ID}/x_orig_thumb.jpg`,
+    });
+    const supabase = fakeSupabase();
+    await signThumbnails(supabase.client, USER_ID, [done]);
+    expect(supabase.signed).toEqual([{ bucket: 'processedimages', paths: [done.thumbnail_path] }]);
+  });
+
+  it("refuses an Original thumbnail path outside the User's folder", async () => {
+    const stray = makePhoto({
+      status: 'pending',
+      original_thumbnail_path: `${OTHER_USER_ID}/x_orig_thumb.jpg`,
+    });
+    const supabase = fakeSupabase();
+    await expect(signThumbnails(supabase.client, USER_ID, [stray])).resolves.toEqual({});
+    expect(supabase.signed).toEqual([]);
   });
 
   it("refuses a thumbnail path outside the User's folder", async () => {

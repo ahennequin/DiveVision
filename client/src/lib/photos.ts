@@ -12,6 +12,8 @@ export type Photo = {
   status: PhotoStatus;
   /** The gallery thumbnail in the Enhanced bucket; null before thumbnails existed or if it failed. */
   thumbnail_path: string | null;
+  /** The gallery thumbnail of the Original, same bucket; null before it existed or if it failed. */
+  original_thumbnail_path: string | null;
   model_name: string;
   created_at: string;
   /** The EXIF capture date as the camera wrote it, with no time zone; null if the photo had none. */
@@ -174,9 +176,9 @@ async function signPaths(
 
 /**
  * Signed URLs for each Photo's gallery tile, keyed by photo id: its thumbnail when it has one,
- * else the Enhanced Image of a completed photo (enhanced before thumbnails existed). The
- * Original is never signed for a tile, so an in-progress or failed Photo without a thumbnail
- * has no URL.
+ * else the Enhanced Image of a completed photo (enhanced before thumbnails existed), else the
+ * thumbnail of the Original (an in-progress or failed Photo). The full-size Original is never
+ * signed for a tile, so a Photo with none of these has no URL.
  */
 export async function signThumbnails(
   supabase: SupabaseClient,
@@ -186,6 +188,7 @@ export async function signThumbnails(
   const pathOf = (p: Photo): string | null => {
     if (ownPath(userId, p.thumbnail_path)) return p.thumbnail_path;
     if (p.status === 'completed' && ownPath(userId, p.processed_path)) return p.processed_path;
+    if (ownPath(userId, p.original_thumbnail_path)) return p.original_thumbnail_path;
     return null;
   };
   const wanted = photos.flatMap((p) => {

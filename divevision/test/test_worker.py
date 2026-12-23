@@ -893,6 +893,85 @@ def test_enhanced_image_and_thumbnail_of_a_geotagged_original_carry_no_gps():
         assert "exif" not in image.info
 
 
+def _original_thumbnail(original):
+    return Image.open(io.BytesIO(enhancement.make_original_thumbnail(original)))
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [((2048, 1024), (512, 256)), ((300, 200), (300, 200))],
+)
+def test_make_original_thumbnail_caps_the_long_edge_at_512(size, expected):
+    thumbnail = _original_thumbnail(_image_bytes(size=size))
+
+    assert thumbnail.format == "JPEG"
+    assert thumbnail.size == expected
+
+
+def test_original_thumbnail_of_a_geotagged_original_carries_no_exif_or_gps():
+    exif = Image.Exif()
+    exif[0x010F] = "DiveCam"
+    exif[0x8825] = {1: "N", 2: (43.0, 17.0, 30.0), 3: "E", 4: (5.0, 22.0, 0.0)}
+    exif[0x8769] = {0x9003: "2026:12:20 14:05:09"}
+    original = _encode(Image.new("RGB", (800, 600)), exif=exif)
+    assert Image.open(io.BytesIO(original)).getexif().get_ifd(0x8825)
+
+    out = enhancement.make_original_thumbnail(original)
+
+    thumbnail = Image.open(io.BytesIO(out))
+    assert dict(thumbnail.getexif()) == {}
+    assert thumbnail.getexif().get_ifd(0x8825) == {}
+    assert not {"exif", "xmp", "comment"} & set(thumbnail.info)
+    assert b"DiveCam" not in out
+
+
+def test_original_thumbnail_applies_the_exif_orientation():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways; displays rotated 90° clockwise
+    original = _encode(Image.new("RGB", (1024, 512)), exif=exif)
+
+    assert _original_thumbnail(original).size == (256, 512)
+
+
+def test_original_thumbnail_of_a_png_with_alpha_is_a_jpeg():
+    buffer = io.BytesIO()
+    Image.new("RGBA", (64, 64), (0, 0, 0, 0)).save(buffer, "PNG")
+
+    thumbnail = _original_thumbnail(buffer.getvalue())
+
+    assert thumbnail.format == "JPEG"
+    assert thumbnail.mode == "RGB"
+
+
+def test_store_original_thumbnail_uploads_next_to_the_enhanced_thumbnail(monkeypatch):
+    uploads = []
+    monkeypatch.setattr(
+        supabase_api,
+        "upload_image",
+        lambda file, bucket, path, content_type, upsert=False: uploads.append(
+            (bucket, path, content_type, upsert)
+        )
+        or True,
+    )
+
+    path = supabase_api.store_original_thumbnail(
+        "photo-1", _image_bytes(), "user-123/a.png"
+    )
+
+    assert path == "user-123/a_orig_thumb.jpg"
+    assert uploads == [(supabase_api.PROCESSED_IMAGES_BUCKET, path, "image/jpeg", True)]
+
+
+def test_store_original_thumbnail_is_none_when_it_cannot_be_made_or_stored(
+    monkeypatch,
+):
+    monkeypatch.setattr(supabase_api, "upload_image", lambda *a, **kw: False)
+    assert supabase_api.store_original_thumbnail("p", _image_bytes(), "u/a.png") is None
+    assert (
+        supabase_api.store_original_thumbnail("p", b"not an image", "u/a.png") is None
+    )
+
+
 def test_thumbnail_of_enhanced_image_keeps_the_exif_orientation_applied():
     stored = Image.new("RGB", (1024, 512))
     exif = Image.Exif()

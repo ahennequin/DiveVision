@@ -156,8 +156,8 @@ export default function GalleryScreen() {
         key={photo.id}
         size={tileSize}
         uri={uri}
-        // No thumbnail URL (the Original is never signed for a tile): a shimmer, except a failed
-        // tile, which stays a plain grey well.
+        // No thumbnail URL (the full-size Original is never signed for a tile): a shimmer, except
+        // a failed tile, which stays a plain grey well.
         state={uri || status === 'failed' ? TILE_STATE[status] : 'loading'}
         badge={<TileBadge status={status} />}
         accessibilityLabel={t('gallery.tileLabel', {

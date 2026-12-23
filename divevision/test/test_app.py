@@ -94,6 +94,25 @@ def storage(monkeypatch):
         lambda photo_id, metadata: calls["metadata"].append((photo_id, metadata))
         or True,
     )
+    calls["original_thumbnails"] = []
+    calls["original_thumbnail_paths"] = []
+
+    def store_original_thumbnail(photo_id, original, original_path):
+        path = supabase_api.original_thumbnail_path_for(original_path)
+        calls["original_thumbnails"].append((photo_id, path))
+        return path
+
+    monkeypatch.setattr(
+        supabase_api, "store_original_thumbnail", store_original_thumbnail
+    )
+    monkeypatch.setattr(
+        supabase_api,
+        "record_original_thumbnail_path",
+        lambda photo_id, path: calls["original_thumbnail_paths"].append(
+            (photo_id, path)
+        )
+        or True,
+    )
     return calls
 
 
@@ -219,7 +238,13 @@ def test_upload_removes_original_when_photo_is_deleted_mid_upload(
     assert response.status_code == 202
     assert response.json()["status"] == "pending"
     [(_, _, original_path, _)] = storage["created"]
-    assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
+    assert storage["deleted_images"] == [
+        (supabase_api.IMAGES_BUCKET, [original_path]),
+        (
+            supabase_api.PROCESSED_IMAGES_BUCKET,
+            [supabase_api.original_thumbnail_path_for(original_path)],
+        ),
+    ]
     assert queue.jobs == []
 
 
@@ -325,7 +350,13 @@ def test_upload_rolls_back_when_queue_rejects_job(signed_in, storage):
     assert response.status_code == 503
     [(photo_id, _, original_path, _)] = storage["created"]
     assert storage["deleted_rows"] == [photo_id]
-    assert storage["deleted_images"] == [(supabase_api.IMAGES_BUCKET, [original_path])]
+    assert storage["deleted_images"] == [
+        (supabase_api.IMAGES_BUCKET, [original_path]),
+        (
+            supabase_api.PROCESSED_IMAGES_BUCKET,
+            [supabase_api.original_thumbnail_path_for(original_path)],
+        ),
+    ]
 
 
 def test_upload_returns_503_when_queue_unreachable(signed_in, storage, monkeypatch):
@@ -758,3 +789,62 @@ def test_upload_still_enhances_when_metadata_cannot_be_recorded(
         _exif_jpeg({}, gps=GPS, exif_ifd=TAKEN), "a.jpg", "image/jpeg"
     ).is_success
     assert len(queue.jobs) == 1
+
+
+# -- thumbnail of the Original ------------------------------------------------------
+
+
+def test_upload_stores_and_records_the_original_thumbnail(signed_in, queue, storage):
+    response = _upload(_image_bytes("JPEG"), "a.jpg", "image/jpeg")
+    assert response.status_code == 202
+    photo_id = response.json()["id"]
+    path = f"{USER_ID}/{photo_id}_orig_thumb.jpg"
+    assert storage["original_thumbnails"] == [(photo_id, path)]
+    assert storage["original_thumbnail_paths"] == [(photo_id, path)]
+
+
+def test_upload_still_enhances_when_the_original_thumbnail_cannot_be_stored(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "store_original_thumbnail", lambda *a: None)
+    assert _upload(_image_bytes()).status_code == 202
+    assert storage["original_thumbnail_paths"] == []
+    assert len(queue.jobs) == 1
+
+
+def test_upload_still_enhances_when_the_thumbnail_path_cannot_be_recorded(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(
+        supabase_api, "record_original_thumbnail_path", lambda *a: False
+    )
+    assert _upload(_image_bytes()).status_code == 202
+    assert len(queue.jobs) == 1
+
+
+def test_upload_removes_the_original_thumbnail_when_photo_is_deleted_mid_upload(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "photo_is_gone", lambda photo_id: True)
+    assert _upload(_image_bytes()).status_code == 202
+    [(photo_id, thumbnail_path)] = storage["original_thumbnails"]
+    assert (
+        supabase_api.PROCESSED_IMAGES_BUCKET,
+        [thumbnail_path],
+    ) in storage["deleted_images"]
+
+
+def test_upload_removes_the_original_thumbnail_when_queue_rejects_job(
+    signed_in, storage
+):
+    failing_queue = FakeQueue(error=RedisConnectionError("redis down"))
+    app.dependency_overrides[main.get_queue] = lambda: failing_queue
+    try:
+        assert _upload(_image_bytes()).status_code == 503
+    finally:
+        app.dependency_overrides.pop(main.get_queue, None)
+    [(_, thumbnail_path)] = storage["original_thumbnails"]
+    assert (
+        supabase_api.PROCESSED_IMAGES_BUCKET,
+        [thumbnail_path],
+    ) in storage["deleted_images"]

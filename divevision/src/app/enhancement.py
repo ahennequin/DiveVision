@@ -93,19 +93,37 @@ def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
     return buffer.getvalue()
 
 
-def make_thumbnail(enhanced: bytes) -> bytes:
-    """Return a small JPEG copy of the Enhanced Image `enhanced`, for the gallery.
-
-    Made from the Enhanced Image, which already has the Original's orientation
-    applied and no EXIF, so the thumbnail matches it and carries no metadata
-    either. Only ever scales down: a smaller image keeps its size.
-    """
-    with Image.open(io.BytesIO(enhanced)) as image:
-        thumbnail = image.convert("RGB")
-        icc_profile = image.info.get("icc_profile")
+def _jpeg_thumbnail(image: Image.Image, icc_profile: bytes | None) -> bytes:
+    thumbnail = image.convert("RGB")
+    # Only ever scales down: a smaller image keeps its size.
     thumbnail.thumbnail(
         (THUMBNAIL_LONG_EDGE, THUMBNAIL_LONG_EDGE), Image.Resampling.LANCZOS
     )
     buffer = io.BytesIO()
     thumbnail.save(buffer, "JPEG", quality=THUMBNAIL_QUALITY, icc_profile=icc_profile)
     return buffer.getvalue()
+
+
+def make_thumbnail(enhanced: bytes) -> bytes:
+    """Return a small JPEG copy of the Enhanced Image `enhanced`, for the gallery.
+
+    Made from the Enhanced Image, which already has the Original's orientation
+    applied and no EXIF, so the thumbnail matches it and carries no metadata
+    either.
+    """
+    with Image.open(io.BytesIO(enhanced)) as image:
+        return _jpeg_thumbnail(image, image.info.get("icc_profile"))
+
+
+def make_original_thumbnail(original: bytes) -> bytes:
+    """Return a small JPEG copy of the uploaded `original`, for the gallery.
+
+    Shown while the photo is not (or never will be) enhanced. The Original's
+    EXIF orientation is applied and the rest of its EXIF, GPS position
+    included, is dropped: the saved JPEG carries only the colour profile.
+    """
+    with Image.open(io.BytesIO(original)) as image:
+        icc_profile = (
+            image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+        )
+        return _jpeg_thumbnail(ImageOps.exif_transpose(image), icc_profile)

@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from divevision.src.app.enhancement import (
     ENHANCED_CONTENT_TYPE,
     ENHANCED_EXTENSION,
+    make_original_thumbnail,
     make_thumbnail,
 )
 
@@ -34,6 +35,11 @@ def processed_path_for(original_path: str) -> str:
 def thumbnail_path_for(original_path: str) -> str:
     """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_thumb.jpg`."""
     return f"{original_path.rsplit('.', 1)[0]}_thumb.{ENHANCED_EXTENSION}"
+
+
+def original_thumbnail_path_for(original_path: str) -> str:
+    """`<user_id>/<photo_id>.<ext>` -> `<user_id>/<photo_id>_orig_thumb.jpg`."""
+    return f"{original_path.rsplit('.', 1)[0]}_orig_thumb.{ENHANCED_EXTENSION}"
 
 
 # PostgREST's `max_rows` (supabase/config.toml) and Storage's per-request
@@ -147,6 +153,32 @@ def store_thumbnail(photo_id: str, enhanced: bytes, original_path: str) -> str |
     return None
 
 
+def store_original_thumbnail(
+    photo_id: str, original: bytes, original_path: str
+) -> str | None:
+    """Store the gallery thumbnail of the Original; return its path, or None.
+
+    Lets the gallery show a photo that is still processing, or failed, without
+    downloading the full-size Original. Best effort: without it the gallery
+    shows a placeholder.
+    """
+    thumbnail_path = original_thumbnail_path_for(original_path)
+    try:
+        if upload_image(
+            make_original_thumbnail(original),
+            PROCESSED_IMAGES_BUCKET,
+            thumbnail_path,
+            ENHANCED_CONTENT_TYPE,
+            upsert=True,
+        ):
+            return thumbnail_path
+    except Exception:
+        logger.exception("Could not make the Original thumbnail of photo %s", photo_id)
+        return None
+    logger.warning("Could not store the Original thumbnail of photo %s", photo_id)
+    return None
+
+
 def download_image(bucket: str, path: str) -> bytes | None:
     try:
         return get_admin_client().storage.from_(bucket).download(path)
@@ -179,7 +211,11 @@ def _delete_photo_objects(photos: list[dict]) -> None:
     processed = {processed_path_for(path) for path in originals}
     processed.update(p["processed_path"] for p in photos if p["processed_path"])
     processed.update(thumbnail_path_for(path) for path in originals)
+    processed.update(original_thumbnail_path_for(path) for path in originals)
     processed.update(p["thumbnail_path"] for p in photos if p.get("thumbnail_path"))
+    processed.update(
+        p["original_thumbnail_path"] for p in photos if p.get("original_thumbnail_path")
+    )
     delete_images(PROCESSED_IMAGES_BUCKET, sorted(processed))
 
 
@@ -316,6 +352,11 @@ def record_photo_metadata(photo_id: str, metadata: dict) -> bool:
     return _update_photo(photo_id, metadata)
 
 
+def record_original_thumbnail_path(photo_id: str, path: str) -> bool:
+    """Record where the Original's thumbnail is stored (best effort)."""
+    return _update_photo(photo_id, {"original_thumbnail_path": path})
+
+
 def mark_photo_processing(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "processing"})
 
@@ -438,7 +479,9 @@ def delete_account(user_id: str) -> bool:
         while True:
             page = (
                 client.table("photos")
-                .select("original_path, processed_path, thumbnail_path")
+                .select(
+                    "original_path, processed_path, thumbnail_path, original_thumbnail_path"
+                )
                 .eq("user_id", user_id)
                 .order("id")
                 .range(len(photos), len(photos) + _PAGE_SIZE - 1)

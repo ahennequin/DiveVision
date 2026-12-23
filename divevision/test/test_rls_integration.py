@@ -86,6 +86,7 @@ def world():
             "original_path": path,
             "processed_path": path,
             "thumbnail_path": path,
+            "original_thumbnail_path": path,
             "captured_at": "2026-12-20T14:05:09",
             "latitude": 43.29,
             "longitude": 5.37,
@@ -198,6 +199,25 @@ def test_no_client_can_write_capture_metadata(world):
         _write_denied(
             lambda: client.table("photos")
             .update(values)
+            .eq("id", world["photo_id"])
+            .execute()
+        )
+    assert _admin_row(world) == before
+
+
+def test_owner_reads_and_others_cannot_read_the_original_thumbnail_path(world):
+    column = "original_thumbnail_path"
+    [row] = world["a"].table("photos").select(column).execute().data
+    assert row == {column: world["path"]}
+    assert world["b"].table("photos").select(column).execute().data == []
+
+
+def test_no_client_can_write_the_original_thumbnail_path(world):
+    before = _admin_row(world)
+    for client in (world["a"], world["b"]):
+        _write_denied(
+            lambda: client.table("photos")
+            .update({"original_thumbnail_path": "elsewhere.jpg"})
             .eq("id", world["photo_id"])
             .execute()
         )

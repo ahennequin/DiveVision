@@ -357,12 +357,30 @@ async def upload_photo(
     ):
         logger.warning("Could not record the metadata of photo %s", photo_id)
 
-    # The row is visible before the object exists, so the photo or account can
-    # be deleted mid-upload: don't leave the Original behind if so.
-    if await run_in_threadpool(supabase_api.photo_is_gone, photo_id):
+    # Best effort too: the gallery shows a placeholder for a photo without one.
+    thumbnail_path = await run_in_threadpool(
+        supabase_api.store_original_thumbnail, photo_id, contents, original_path
+    )
+    if thumbnail_path and not await run_in_threadpool(
+        supabase_api.record_original_thumbnail_path, photo_id, thumbnail_path
+    ):
+        logger.warning("Could not record the Original thumbnail of photo %s", photo_id)
+
+    async def discard_objects() -> None:
         await run_in_threadpool(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )
+        if thumbnail_path:
+            await run_in_threadpool(
+                supabase_api.delete_images,
+                supabase_api.PROCESSED_IMAGES_BUCKET,
+                [thumbnail_path],
+            )
+
+    # The row is visible before the object exists, so the photo or account can
+    # be deleted mid-upload: don't leave the Original behind if so.
+    if await run_in_threadpool(supabase_api.photo_is_gone, photo_id):
+        await discard_objects()
         return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
     try:
@@ -371,9 +389,7 @@ async def upload_photo(
     except (RedisError, OSError):
         logger.exception("Could not enqueue enhancement for photo %s", photo_id)
         await run_in_threadpool(supabase_api.release_photo, photo_id)
-        await run_in_threadpool(
-            supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
-        )
+        await discard_objects()
         raise HTTPException(status_code=503, detail="Enhancement queue unavailable")
 
     logger.info(
