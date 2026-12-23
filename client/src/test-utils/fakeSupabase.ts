@@ -13,9 +13,13 @@ export function makePhoto(overrides: Partial<Photo> = {}): Photo {
     user_id: userId,
     original_path: `${userId}/${id}.jpg`,
     processed_path: null,
+    thumbnail_path: null,
     status: 'pending',
     model_name: 'U-Shape',
     created_at: '2026-10-01T10:00:00Z',
+    captured_at: null,
+    retry_count: 0,
+    failure_reason: null,
     ...overrides,
   };
 }

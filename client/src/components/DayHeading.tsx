@@ -32,7 +32,7 @@ const makeStyles = () =>
 export function DayHeading({ title, count, selectDay }: Props) {
   const styles = useThemedStyles(makeStyles);
   return (
-    <View style={styles.row} accessibilityRole="header">
+    <View testID="day-heading" style={styles.row} accessibilityRole="header">
       <View style={styles.left}>
         <Text variant="dayHeading">{title}</Text>
         <Text variant="meta" tone="text3">

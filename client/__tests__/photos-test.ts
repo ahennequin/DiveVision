@@ -1,5 +1,8 @@
 import {
   applyPhotoChange,
+  dayKey,
+  groupByDay,
+  tileStatus,
   getMyPhoto,
   listMyPhotos,
   signPhotoImages,
@@ -53,6 +56,34 @@ describe('signing image URLs', () => {
       [mine.id]: `https://signed.test/images/${mine.original_path}`,
       [completed.id]: `https://signed.test/processedimages/${completed.processed_path}`,
     });
+  });
+
+  it('requests the thumbnail object, not the full-size file, when thumbnail_path is set', async () => {
+    const withThumbnail = makePhoto({
+      id: 'aaaaaaaa-0000-4000-8000-000000000004',
+      status: 'completed',
+      processed_path: `${USER_ID}/aaaaaaaa-0000-4000-8000-000000000004.png`,
+      thumbnail_path: `${USER_ID}/aaaaaaaa-0000-4000-8000-000000000004-thumb.jpg`,
+    });
+    const supabase = fakeSupabase();
+    const urls = await signThumbnails(supabase.client, USER_ID, [withThumbnail]);
+    expect(urls).toEqual({
+      [withThumbnail.id]: `https://signed.test/processedimages/${withThumbnail.thumbnail_path}`,
+    });
+    expect(supabase.signed).toEqual([
+      { bucket: 'processedimages', paths: [withThumbnail.thumbnail_path] },
+    ]);
+  });
+
+  it("refuses a thumbnail path outside the User's folder", async () => {
+    const stray = makePhoto({
+      status: 'completed',
+      processed_path: `${OTHER_USER_ID}/x.png`,
+      thumbnail_path: `${OTHER_USER_ID}/x-thumb.jpg`,
+    });
+    const supabase = fakeSupabase();
+    await expect(signThumbnails(supabase.client, USER_ID, [stray])).resolves.toEqual({});
+    expect(supabase.signed).toEqual([]);
   });
 
   it("refuses to sign paths outside the User's folder", async () => {
@@ -119,5 +150,63 @@ describe('subscribeToMyPhotos', () => {
 
     unsubscribe();
     expect(supabase.client.removeChannel).toHaveBeenCalled();
+  });
+});
+
+describe('tileStatus', () => {
+  it.each([
+    [{ status: 'pending' }, 'queued'],
+    [{ status: 'processing' }, 'enhancing'],
+    [{ status: 'pending', retry_count: 1 }, 'retrying'],
+    [{ status: 'processing', retry_count: 3 }, 'retrying'],
+    [{ status: 'completed', retry_count: 0 }, 'enhanced'],
+    [{ status: 'failed', retry_count: 2 }, 'failed'],
+  ] as const)('%j is %s', (overrides, expected) => {
+    expect(tileStatus(makePhoto(overrides))).toBe(expected);
+  });
+});
+
+describe('days', () => {
+  const day = (id: number, extra = {}) =>
+    makePhoto({ id: `ffffffff-0000-4000-8000-${String(id).padStart(12, '0')}`, ...extra });
+
+  it('lists a photo under its capture day, else its local upload day', () => {
+    expect(dayKey(day(1, { captured_at: '2020-03-14T23:59:59' }))).toBe('2020-03-14');
+    const uploaded = new Date(2020, 4, 1, 0, 30); // 00:30 local, whatever the zone
+    expect(dayKey(day(2, { created_at: uploaded.toISOString() }))).toBe('2020-05-01');
+  });
+
+  it('groups by day in order of first appearance, never splitting a day', () => {
+    const a = day(1, { captured_at: '2020-03-14T10:00:00' });
+    const b = day(2, { captured_at: '2020-03-13T10:00:00' });
+    const c = day(3, { captured_at: '2020-03-14T09:00:00' });
+    expect(groupByDay([a, b, c]).map((g) => [g.day, g.photos])).toEqual([
+      ['2020-03-14', [a, c]],
+      ['2020-03-13', [b]],
+    ]);
+  });
+
+  it('orders the list by the date the gallery groups by, not the upload date', async () => {
+    const supabase = fakeSupabase([day(1)]);
+    const order = jest.fn();
+    const from = supabase.client.from.bind(supabase.client);
+    jest.spyOn(supabase.client, 'from').mockImplementation((table: string) => {
+      const builder = from(table) as unknown as { order: (...a: unknown[]) => unknown };
+      const original = builder.order.bind(builder);
+      builder.order = (...args: unknown[]) => (order(...args), original(...args));
+      return builder as never;
+    });
+    await listMyPhotos(supabase.client, USER_ID);
+    expect(order.mock.calls[0]).toEqual(['taken_at', { ascending: false }]);
+  });
+
+  it('inserts a new photo in date order, an upload landing first', () => {
+    const old = day(1, { captured_at: '2020-03-14T10:00:00' });
+    const fresh = day(2, { created_at: new Date().toISOString() });
+    const shot = day(3, { captured_at: '2020-03-15T10:00:00' });
+    const insert = (row: typeof old) =>
+      ({ eventType: 'INSERT', new: row, old: {} }) as unknown as PhotoChange;
+    expect(applyPhotoChange([old], USER_ID, insert(fresh))).toEqual([fresh, old]);
+    expect(applyPhotoChange([old], USER_ID, insert(shot))).toEqual([shot, old]);
   });
 });

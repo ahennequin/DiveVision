@@ -50,6 +50,11 @@ const fr: Translation = {
       dailyBody: 'Les envois reprendront à {{time}}.',
       dailyBodyNoTime: 'Les envois reprendront demain.',
     },
+    today: "Aujourd'hui",
+    yesterday: 'Hier',
+    emptyTitle: 'Redonnez des couleurs à vos photos de plongée',
+    emptyHint: 'JPEG ou PNG, 25 Mo maximum.',
+    emptyUpload: 'Envoyer votre première photo',
   },
   photo: {
     title: 'Photo',
@@ -65,6 +70,7 @@ const fr: Translation = {
   status: {
     pending: "En attente",
     processing: 'Amélioration…',
+    retrying: 'Nouvelle tentative',
     completed: 'Améliorée',
     failed: 'Échec',
   },

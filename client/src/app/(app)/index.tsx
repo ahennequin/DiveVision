@@ -1,39 +1,59 @@
 import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, View } from 'react-native';
 
+import { BeforeAfter } from '@/components/BeforeAfter';
 import { Button } from '@/components/Button';
+import { DayHeading } from '@/components/DayHeading';
 import { Notice } from '@/components/Notice';
-import { StatusBadge } from '@/components/StatusBadge';
 import { Text } from '@/components/Text';
 import { Tile, type TileState } from '@/components/Tile';
+import { TileBadge } from '@/components/TileBadge';
 import { UploadDock } from '@/components/UploadDock';
 import { ErrorMessage } from '@/components/ui';
 import { getApi } from '@/lib/api';
 import { useLocale } from '@/i18n/useLanguage';
 import { useUserId } from '@/lib/auth';
 import { pickPhoto } from '@/lib/pickPhoto';
+import { demoPair } from '@/lib/demoPair';
 import { formatReopening } from '@/lib/quota';
 import { useUploadLimit } from '@/lib/useUploadLimit';
-import type { Photo } from '@/lib/photos';
+import { dayKeyOf, groupByDay, tileStatus, type Photo, type TileStatus } from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { useLayout } from '@/theme/useLayout';
 
-const TILE_STATE: Record<Photo['status'], TileState> = {
-  pending: 'waiting',
-  processing: 'waiting',
-  completed: 'ready',
+const TILE_STATE: Record<TileStatus, TileState> = {
+  queued: 'waiting',
+  enhancing: 'waiting',
+  retrying: 'waiting',
+  enhanced: 'ready',
   failed: 'failed',
 };
+
+/** What the gallery list is made of: a day heading, or one row of that day's tiles. */
+type Row =
+  | { key: string; type: 'heading'; day: string; count: number }
+  | { key: string; type: 'tiles'; photos: Photo[] };
+
+function toRows(photos: Photo[], columns: number): Row[] {
+  return groupByDay(photos).flatMap(({ day, photos: inDay }) => {
+    const rows: Row[] = [{ key: `day-${day}`, type: 'heading', day, count: inDay.length }];
+    for (let i = 0; i < inDay.length; i += columns) {
+      const chunk = inDay.slice(i, i + columns);
+      rows.push({ key: `${day}-${chunk[0].id}`, type: 'tiles', photos: chunk });
+    }
+    return rows;
+  });
+}
 
 export default function GalleryScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { formatDateTime, dateLocale } = useLocale();
+  const { formatDateTime, formatDay, dateLocale } = useLocale();
   const userId = useUserId();
   const router = useRouter();
   const { photos, thumbnails, loading, error, hasMore, loadMore } = useMyPhotos(userId);
@@ -63,19 +83,42 @@ export default function GalleryScreen() {
     }
   };
 
-  const renderItem = ({ item }: { item: Photo }) => (
-    <Tile
-      size={tileSize}
-      uri={thumbnails[item.id]}
-      state={TILE_STATE[item.status]}
-      badge={<StatusBadge status={item.status} />}
-      accessibilityLabel={t('gallery.tileLabel', {
-        date: formatDateTime(item.created_at),
-        status: t(`status.${item.status}`),
-      })}
-      onPress={() => router.push({ pathname: '/photos/[id]', params: { id: item.id } })}
-    />
-  );
+  const rows = useMemo(() => toRows(photos, columns), [photos, columns]);
+  const dayTitle = (day: string) => {
+    const today = new Date();
+    if (day === dayKeyOf(today)) return t('gallery.today');
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    return day === dayKeyOf(yesterday) ? t('gallery.yesterday') : formatDay(day);
+  };
+
+  const renderTile = (photo: Photo) => {
+    const status = tileStatus(photo);
+    const uri = thumbnails[photo.id];
+    return (
+      <Tile
+        key={photo.id}
+        size={tileSize}
+        uri={uri}
+        // No thumbnail URL yet: a shimmer, never the full-size file.
+        state={uri ? TILE_STATE[status] : 'loading'}
+        badge={<TileBadge status={status} />}
+        accessibilityLabel={t('gallery.tileLabel', {
+          date: formatDateTime(photo.created_at),
+          status: t(`status.${status === 'enhanced' ? 'completed' : status === 'queued' ? 'pending' : status === 'enhancing' ? 'processing' : status}`),
+        })}
+        onPress={() => router.push({ pathname: '/photos/[id]', params: { id: photo.id } })}
+      />
+    );
+  };
+
+  const renderItem = ({ item }: { item: Row }) =>
+    item.type === 'heading' ? (
+      <View style={docked ? { paddingHorizontal: margin } : null}>
+        <DayHeading title={dayTitle(item.day)} count={String(item.count)} />
+      </View>
+    ) : (
+      <View style={{ flexDirection: 'row', gap }}>{item.photos.map(renderTile)}</View>
+    );
 
   const uploadButton = (
     <Button
@@ -112,10 +155,11 @@ export default function GalleryScreen() {
     );
   }
   const problem = uploadError ?? error;
+  const empty = !loading && photos.length === 0;
 
   return (
     <View style={styles.screen}>
-      {docked ? null : (
+      {docked || empty ? null : (
         <View style={[styles.toolbar, { width: contentWidth, paddingHorizontal: margin }]}>
           {uploadButton}
           {notice ? <View style={styles.notice}>{notice}</View> : null}
@@ -128,18 +172,32 @@ export default function GalleryScreen() {
       ) : null}
       <FlatList
         key={columns}
-        data={photos}
-        keyExtractor={(item) => item.id}
-        numColumns={columns}
+        data={rows}
+        keyExtractor={(item) => item.key}
         renderItem={renderItem}
         style={{ width: contentWidth }}
-        columnWrapperStyle={{ gap }}
         contentContainerStyle={[styles.list, { gap }, docked ? null : { paddingHorizontal: margin }]}
         ListEmptyComponent={
           loading ? null : (
-            <Text tone="text2" style={styles.empty}>
-              {t('gallery.empty')}
-            </Text>
+            <View style={styles.empty}>
+              <View style={styles.demo}>
+                <BeforeAfter before={demoPair.before} after={demoPair.after} />
+              </View>
+              <Text variant="title" style={styles.emptyText}>
+                {t('gallery.emptyTitle')}
+              </Text>
+              <Text tone="text2" style={styles.emptyText}>
+                {t('gallery.emptyHint')}
+              </Text>
+              {notice}
+              <Button
+                label={t('gallery.emptyUpload')}
+                onPress={upload}
+                busy={uploading}
+                disabled={limit !== null}
+                fill={false}
+              />
+            </View>
           )
         }
         ListFooterComponent={
@@ -152,7 +210,7 @@ export default function GalleryScreen() {
           ) : null
         }
       />
-      {docked ? <UploadDock notice={notice}>{uploadButton}</UploadDock> : null}
+      {docked && !empty ? <UploadDock notice={notice}>{uploadButton}</UploadDock> : null}
     </View>
   );
 }
@@ -164,6 +222,8 @@ const makeStyles = ({ colors }: Theme) =>
     notice: { flex: 1 },
     problem: { paddingBottom: space[3] },
     list: { paddingBottom: space[6] },
-    empty: { textAlign: 'center', padding: space[8] },
+    empty: { alignItems: 'center', gap: space[3], padding: space[6] },
+    demo: { width: '100%', maxWidth: 360, marginBottom: space[2] },
+    emptyText: { textAlign: 'center' },
     footer: { padding: space[4], alignItems: 'center' },
   }) satisfies StyleMap;
