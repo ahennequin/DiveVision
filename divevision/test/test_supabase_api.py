@@ -179,6 +179,21 @@ def test_reserve_photo_failure(mock_admin_client):
     )
 
 
+def test_get_quota_usage(mock_admin_client):
+    mock_admin_client.rpc.return_value.execute.return_value = SimpleNamespace(
+        data=[{"photos": 4, "uploads_today": 6}]
+    )
+    assert supabase_api.get_quota_usage("user-123") == {"photos": 4, "uploads_today": 6}
+    mock_admin_client.rpc.assert_called_once_with(
+        "quota_usage", {"p_user_id": "user-123"}
+    )
+
+
+def test_get_quota_usage_failure(mock_admin_client):
+    mock_admin_client.rpc.return_value.execute.side_effect = _postgrest_error()
+    assert supabase_api.get_quota_usage("user-123") is None
+
+
 def test_release_photo(mock_admin_client):
     assert supabase_api.release_photo("photo-1") is True
     mock_admin_client.rpc.assert_called_once_with(

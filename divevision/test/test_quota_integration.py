@@ -99,6 +99,50 @@ def _stored(user) -> tuple[int, int]:
     return len(rows.execute().data), len(objects)
 
 
+def _quota(user) -> dict:
+    response = client.get("/quota/", headers=user["headers"])
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_quota_route_matches_what_uploads_enforce(user, monkeypatch):
+    _limits(monkeypatch, photos=3, per_day=2)
+    assert _quota(user) | {"resets_at": None} == {
+        "photos_stored": 0,
+        "photos_limit": 3,
+        "uploads_today": 0,
+        "uploads_limit": 2,
+        "resets_at": None,
+    }
+
+    first = _upload(user).json()["id"]
+    assert _upload(user).status_code == 202
+    usage = _quota(user)
+    assert (usage["photos_stored"], usage["uploads_today"]) == (2, 2)
+    # At the daily limit per the route, the upload is refused as such.
+    assert _upload(user).json()["code"] == "daily_upload_limit_reached"
+
+    # Deleting frees stored room but not the day's upload.
+    _delete(user, first)
+    usage = _quota(user)
+    assert (usage["photos_stored"], usage["uploads_today"]) == (1, 2)
+    assert _upload(user).json()["code"] == "daily_upload_limit_reached"
+
+    # Reset time agrees with the Retry-After of that refusal.
+    resets_at = datetime.fromisoformat(usage["resets_at"])
+    retry_after = int(_upload(user).headers["retry-after"])
+    remaining = (resets_at - datetime.now(timezone.utc)).total_seconds()
+    assert abs(remaining - retry_after) <= 5
+
+
+def test_quota_route_reports_the_total_cap(user, monkeypatch):
+    _limits(monkeypatch, photos=1, per_day=10)
+    assert _upload(user).status_code == 202
+    usage = _quota(user)
+    assert (usage["photos_stored"], usage["photos_limit"]) == (1, 1)
+    assert _upload(user).json()["code"] == "photo_limit_reached"
+
+
 def test_uploads_under_both_limits_are_accepted(user, monkeypatch):
     _limits(monkeypatch, photos=3, per_day=3)
     assert [_upload(user).status_code for _ in range(2)] == [202, 202]
@@ -182,6 +226,7 @@ def test_clients_cannot_reach_the_quota(user):
     for call in (
         lambda c: c.rpc("reserve_photo", reserve),
         lambda c: c.rpc("release_photo", {"p_photo_id": str(uuid.uuid4())}),
+        lambda c: c.rpc("quota_usage", {"p_user_id": user["id"]}),
         lambda c: c.table("upload_counts").select("*"),
         lambda c: c.table("upload_counts").delete().eq("user_id", user["id"]),
     ):

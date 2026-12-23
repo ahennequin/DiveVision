@@ -253,6 +253,50 @@
         }
       }
     },
+    "/quota/": {
+      "get": {
+        "summary": "Get Quota",
+        "description": "The caller's photos stored and uploads today, with their limits.\n\nCounts come from the database function that enforces the limits, so they\nare what the next `POST /photos/` is checked against. Deleting a photo\nlowers `photos_stored` but not `uploads_today`.",
+        "operationId": "get_quota_quota__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quota"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/photos/{photo_id}/": {
       "delete": {
         "summary": "Delete Photo",
@@ -499,6 +543,41 @@
           "status"
         ],
         "title": "PhotoCreated"
+      },
+      "Quota": {
+        "properties": {
+          "photos_stored": {
+            "type": "integer",
+            "title": "Photos Stored"
+          },
+          "photos_limit": {
+            "type": "integer",
+            "title": "Photos Limit"
+          },
+          "uploads_today": {
+            "type": "integer",
+            "title": "Uploads Today"
+          },
+          "uploads_limit": {
+            "type": "integer",
+            "title": "Uploads Limit"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "photos_stored",
+          "photos_limit",
+          "uploads_today",
+          "uploads_limit",
+          "resets_at"
+        ],
+        "title": "Quota",
+        "description": "The caller's usage of the two per-User limits `POST /photos/` enforces."
       },
       "QuotaError": {
         "properties": {

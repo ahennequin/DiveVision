@@ -151,6 +151,12 @@ class QuotaError(ErrorDetail):
     code: Literal["photo_limit_reached", "daily_upload_limit_reached"]
 
 
+def _next_reset() -> datetime:
+    """When the daily upload count starts again: the next midnight UTC."""
+    tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, timezone.utc)
+
+
 def _quota_exceeded(code: str) -> JSONResponse:
     headers = {}
     if code == "photo_limit_reached":
@@ -163,11 +169,8 @@ def _quota_exceeded(code: str) -> JSONResponse:
             f"You have reached the limit of {MAX_UPLOADS_PER_DAY} uploads per day. "
             "Try again after midnight UTC."
         )
-        now = datetime.now(timezone.utc)
-        midnight = datetime.combine(
-            now.date() + timedelta(days=1), time.min, timezone.utc
-        )
-        headers["Retry-After"] = str(math.ceil((midnight - now).total_seconds()))
+        seconds = (_next_reset() - datetime.now(timezone.utc)).total_seconds()
+        headers["Retry-After"] = str(math.ceil(seconds))
     error = QuotaError(detail=detail, code=code)
     return JSONResponse(error.model_dump(), status_code=429, headers=headers)
 
@@ -175,6 +178,17 @@ def _quota_exceeded(code: str) -> JSONResponse:
 def _errors(*status_codes: int) -> dict[int | str, dict]:
     """Declare error responses so the generated client types them."""
     return {code: {"model": ErrorDetail} for code in status_codes}
+
+
+class Quota(BaseModel):
+    """The caller's usage of the two per-User limits `POST /photos/` enforces."""
+
+    photos_stored: int
+    photos_limit: int
+    uploads_today: int
+    uploads_limit: int
+    # When `uploads_today` starts again from 0: the next midnight UTC.
+    resets_at: datetime
 
 
 class Health(BaseModel):
@@ -415,6 +429,26 @@ async def retry_photo(
         )
 
     return PhotoCreated(id=photo_id, status="pending")
+
+
+@app.get("/quota/", response_model=Quota, responses=_errors(401, 502))
+async def get_quota(user_id: Annotated[str, Depends(current_user_id)]):
+    """The caller's photos stored and uploads today, with their limits.
+
+    Counts come from the database function that enforces the limits, so they
+    are what the next `POST /photos/` is checked against. Deleting a photo
+    lowers `photos_stored` but not `uploads_today`.
+    """
+    usage = await run_in_threadpool(supabase_api.get_quota_usage, user_id)
+    if usage is None:
+        raise HTTPException(status_code=502, detail="Could not read the quota")
+    return Quota(
+        photos_stored=usage["photos"],
+        photos_limit=MAX_PHOTOS_PER_USER,
+        uploads_today=usage["uploads_today"],
+        uploads_limit=MAX_UPLOADS_PER_DAY,
+        resets_at=_next_reset(),
+    )
 
 
 @app.delete("/photos/{photo_id}/", status_code=204, responses=_errors(401, 404))

@@ -94,6 +94,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quota/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Quota
+         * @description The caller's photos stored and uploads today, with their limits.
+         *
+         *     Counts come from the database function that enforces the limits, so they
+         *     are what the next `POST /photos/` is checked against. Deleting a photo
+         *     lowers `photos_stored` but not `uploads_today`.
+         */
+        get: operations["get_quota_quota__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/photos/{photo_id}/": {
         parameters: {
             query?: never;
@@ -208,6 +232,25 @@ export interface components {
              * @constant
              */
             status: "pending";
+        };
+        /**
+         * Quota
+         * @description The caller's usage of the two per-User limits `POST /photos/` enforces.
+         */
+        Quota: {
+            /** Photos Stored */
+            photos_stored: number;
+            /** Photos Limit */
+            photos_limit: number;
+            /** Uploads Today */
+            uploads_today: number;
+            /** Uploads Limit */
+            uploads_limit: number;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
         };
         /**
          * QuotaError
@@ -443,6 +486,44 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    get_quota_quota__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quota"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
