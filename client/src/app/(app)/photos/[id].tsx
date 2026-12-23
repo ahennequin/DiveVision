@@ -5,10 +5,12 @@ import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
   Image,
+  Platform,
   ScrollView,
   View,
   type GestureResponderEvent,
   type ImageStyle,
+  type ViewStyle,
 } from "react-native";
 
 import { BeforeAfter } from "@/components/BeforeAfter";
@@ -89,7 +91,11 @@ export default function PhotoScreen() {
       };
 
   return (
-    <View testID="photo-swipe" style={fill} {...swipe}>
+    <View
+      testID="photo-swipe"
+      style={swipes && Platform.OS === "web" ? [fill, webSwipe] : fill}
+      {...swipe}
+    >
       <PhotoView
         key={id}
         id={id}
@@ -102,6 +108,12 @@ export default function PhotoScreen() {
 }
 
 const fill = { flex: 1 } as const;
+// On the web a horizontal swipe would also trigger the browser's own overscroll back/forward
+// navigation; keep horizontal gestures for the screen and leave vertical scrolling to the browser.
+const webSwipe = {
+  overscrollBehaviorX: "none",
+  touchAction: "pan-y",
+} as unknown as ViewStyle;
 
 function PhotoView({
   id,

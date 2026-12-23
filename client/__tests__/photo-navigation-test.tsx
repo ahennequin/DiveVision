@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Dimensions, Platform } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { setLanguage } from '@/i18n';
@@ -252,6 +252,25 @@ describe('swipe on phones', () => {
       expect.arrayContaining([expect.objectContaining({ width: 40 })]),
     );
     expect(mockRouter.setParams).not.toHaveBeenCalled();
+  });
+
+  it('keeps the browser from turning a swipe into history back/forward on the web only', async () => {
+    const webStyle = { overscrollBehaviorX: 'none', touchAction: 'pan-y' };
+    open(2);
+    const view = await render(<Screen />);
+    expect(StyleSheet.flatten(screen.getByTestId('photo-swipe').props.style)).not.toMatchObject(
+      webStyle,
+    );
+    await view.unmount();
+    const replaced = jest.replaceProperty(Platform, 'OS', 'web');
+    try {
+      await render(<Screen />);
+      expect(StyleSheet.flatten(screen.getByTestId('photo-swipe').props.style)).toMatchObject(
+        webStyle,
+      );
+    } finally {
+      replaced.restore();
+    }
   });
 
   it('is off on wide screens, which have arrows and keys', async () => {
