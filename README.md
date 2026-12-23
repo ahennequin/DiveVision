@@ -29,7 +29,7 @@ has two current strands of work:
   `DELETE /account/` (full GDPR account erasure), and a shared-secret-gated
   `POST /leaderboard/` used by the benchmark pipeline to record scores. See
   `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
-- **An Expo client** (`client/`, web first): sign up/in, upload a photo, follow its status live,
+- **An Expo client** (`client/`, web first): sign up/in, upload one or several photos, follow their status live,
   compare before/after, download or share the result, browse a gallery of my photos, delete a photo or my account. Its typed
   API client is generated from FastAPI's OpenAPI schema. See `client/README.md`.
 - **Tests** for the models and the FastAPI app (`divevision/test/`).
