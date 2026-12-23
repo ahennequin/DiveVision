@@ -2,8 +2,9 @@
 -- date. The gallery pages and groups by this one value, so a page boundary never splits a day.
 --
 -- `captured_at` has no time zone (the camera's clock as written), so the upload time is
--- read in UTC to make the two comparable; the gallery shows each photo under its own day
--- either way. Generated and stored, so the client can `order` by it; no policy or grant
+-- read in UTC to make the two comparable. The gallery lists a photo with no capture date
+-- under its local upload day, so near midnight this order can disagree with the day
+-- headings; the client sorts its day groups by day to keep them newest first. Generated and stored, so the client can `order` by it; no policy or grant
 -- changes (owner-only SELECT on `photos` already covers every column).
 
 alter table public.photos

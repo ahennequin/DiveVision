@@ -49,13 +49,16 @@ describe('signing image URLs', () => {
     processed_path: `${USER_ID}/aaaaaaaa-0000-4000-8000-000000000003.png`,
   });
 
-  it('uses the Enhanced Image as thumbnail once completed, else the Original', async () => {
+  it('uses the Enhanced Image as thumbnail once completed, and never signs an Original', async () => {
+    const failed = makePhoto({ id: 'aaaaaaaa-0000-4000-8000-000000000005', status: 'failed' });
     const supabase = fakeSupabase();
-    const urls = await signThumbnails(supabase.client, USER_ID, [mine, completed]);
+    const urls = await signThumbnails(supabase.client, USER_ID, [mine, completed, failed]);
     expect(urls).toEqual({
-      [mine.id]: `https://signed.test/images/${mine.original_path}`,
       [completed.id]: `https://signed.test/processedimages/${completed.processed_path}`,
     });
+    expect(supabase.signed).toEqual([
+      { bucket: 'processedimages', paths: [completed.processed_path] },
+    ]);
   });
 
   it('requests the thumbnail object, not the full-size file, when thumbnail_path is set', async () => {
@@ -176,7 +179,20 @@ describe('days', () => {
     expect(dayKey(day(2, { created_at: uploaded.toISOString() }))).toBe('2020-05-01');
   });
 
-  it('groups by day in order of first appearance, never splitting a day', () => {
+  it('puts a later local upload day above an earlier capture day the list ordered first', () => {
+    // UTC+10, 08:00 on 14 March: uploaded at 22:00 UTC on the 13th, after a photo shot at 23:00
+    // on the 13th in the server's order, yet listed under the 14th.
+    const shotLate = day(1, { captured_at: '2020-03-13T23:00:00' });
+    const uploaded = day(2, { created_at: new Date(2020, 2, 14, 8).toISOString() });
+    expect(groupByDay([shotLate, uploaded]).map((g) => [g.day, g.photos])).toEqual([
+      ['2020-03-14', [uploaded]],
+      ['2020-03-13', [shotLate]],
+    ]);
+    const insert = { eventType: 'INSERT', new: uploaded, old: {} } as unknown as PhotoChange;
+    expect(applyPhotoChange([shotLate], USER_ID, insert)).toEqual([uploaded, shotLate]);
+  });
+
+  it('groups by day, newest first, never splitting a day', () => {
     const a = day(1, { captured_at: '2020-03-14T10:00:00' });
     const b = day(2, { captured_at: '2020-03-13T10:00:00' });
     const c = day(3, { captured_at: '2020-03-14T09:00:00' });

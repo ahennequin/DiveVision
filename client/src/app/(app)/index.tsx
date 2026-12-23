@@ -19,7 +19,7 @@ import { pickPhoto } from '@/lib/pickPhoto';
 import { demoPair } from '@/lib/demoPair';
 import { formatReopening } from '@/lib/quota';
 import { useUploadLimit } from '@/lib/useUploadLimit';
-import { dayKeyOf, groupByDay, tileStatus, type Photo, type TileStatus } from '@/lib/photos';
+import { TILE_STATUS_KEY, dayKeyOf, groupByDay, tileStatus, type Photo, type TileStatus } from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
@@ -99,12 +99,13 @@ export default function GalleryScreen() {
         key={photo.id}
         size={tileSize}
         uri={uri}
-        // No thumbnail URL yet: a shimmer, never the full-size file.
-        state={uri ? TILE_STATE[status] : 'loading'}
+        // No thumbnail URL (the Original is never signed for a tile): a shimmer, except a failed
+        // tile, which stays a plain grey well.
+        state={uri || status === 'failed' ? TILE_STATE[status] : 'loading'}
         badge={<TileBadge status={status} />}
         accessibilityLabel={t('gallery.tileLabel', {
           date: formatDateTime(photo.created_at),
-          status: t(`status.${status === 'enhanced' ? 'completed' : status === 'queued' ? 'pending' : status === 'enhancing' ? 'processing' : status}`),
+          status: t(TILE_STATUS_KEY[status]),
         })}
         onPress={() => router.push({ pathname: '/photos/[id]', params: { id: photo.id } })}
       />

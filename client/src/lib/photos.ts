@@ -41,17 +41,21 @@ export function tileStatus(photo: Photo): TileStatus {
   return photo.status === 'pending' ? 'queued' : 'enhancing';
 }
 
+/** The i18n key naming each tile status. */
+export const TILE_STATUS_KEY: Record<TileStatus, string> = {
+  queued: 'status.pending',
+  enhancing: 'status.processing',
+  retrying: 'status.retrying',
+  failed: 'status.failed',
+  enhanced: 'status.completed',
+};
+
 /**
  * The instant a Photo is ordered by: its capture date (read as UTC, since it has no zone, the
  * way the server's `taken_at` does), else its upload time.
  */
 export function takenAt(photo: Photo): number {
   return photo.captured_at ? Date.parse(`${photo.captured_at}Z`) : Date.parse(photo.created_at);
-}
-
-/** Newest first by `takenAt`, then by id: the order `listMyPhotos` returns. */
-export function compareTaken(a: Photo, b: Photo): number {
-  return takenAt(b) - takenAt(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -66,9 +70,21 @@ export function dayKey(photo: Photo): string {
   return photo.captured_at ? photo.captured_at.slice(0, 10) : dayKeyOf(new Date(photo.created_at));
 }
 
+/**
+ * Newest day first, then newest first by `takenAt`, then by id. The day leads because a photo
+ * with no capture date is listed under its local upload day, which `takenAt` alone (UTC) can
+ * order after an earlier day's capture.
+ */
+export function compareTaken(a: Photo, b: Photo): number {
+  const dayA = dayKey(a);
+  const dayB = dayKey(b);
+  if (dayA !== dayB) return dayA < dayB ? 1 : -1;
+  return takenAt(b) - takenAt(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
 export type DayGroup = { day: string; photos: Photo[] };
 
-/** Photos grouped by day in order of first appearance, so a day is never split. */
+/** Photos grouped by day, newest day first, so a day is never split. */
 export function groupByDay(photos: Photo[]): DayGroup[] {
   const groups = new Map<string, Photo[]>();
   for (const photo of photos) {
@@ -77,7 +93,9 @@ export function groupByDay(photos: Photo[]): DayGroup[] {
     if (group) group.push(photo);
     else groups.set(key, [photo]);
   }
-  return [...groups].map(([day, list]) => ({ day, photos: list }));
+  return [...groups]
+    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .map(([day, list]) => ({ day, photos: list }));
 }
 
 /*
@@ -156,37 +174,29 @@ async function signPaths(
 
 /**
  * Signed URLs for each Photo's gallery tile, keyed by photo id: its thumbnail when it has one,
- * else the Enhanced Image of a completed photo (enhanced before thumbnails existed). An
- * in-progress or failed Photo shows its Original; a thumbnail never needs the full-size file.
+ * else the Enhanced Image of a completed photo (enhanced before thumbnails existed). The
+ * Original is never signed for a tile, so an in-progress or failed Photo without a thumbnail
+ * has no URL.
  */
 export async function signThumbnails(
   supabase: SupabaseClient,
   userId: string,
   photos: Photo[],
 ): Promise<Record<string, string>> {
-  const pathOf = (p: Photo): { bucket: string; path: string } | null => {
-    if (ownPath(userId, p.thumbnail_path)) return { bucket: ENHANCED_BUCKET, path: p.thumbnail_path };
-    if (p.status === 'completed' && ownPath(userId, p.processed_path)) {
-      return { bucket: ENHANCED_BUCKET, path: p.processed_path };
-    }
-    if (p.status !== 'completed' && ownPath(userId, p.original_path)) {
-      return { bucket: ORIGINALS_BUCKET, path: p.original_path };
-    }
+  const pathOf = (p: Photo): string | null => {
+    if (ownPath(userId, p.thumbnail_path)) return p.thumbnail_path;
+    if (p.status === 'completed' && ownPath(userId, p.processed_path)) return p.processed_path;
     return null;
   };
   const wanted = photos.flatMap((p) => {
-    const source = pathOf(p);
-    return source ? [{ id: p.id, ...source }] : [];
+    const path = pathOf(p);
+    return path ? [{ id: p.id, path }] : [];
   });
-  const [enhancedUrls, originalUrls] = await Promise.all(
-    [ENHANCED_BUCKET, ORIGINALS_BUCKET].map((bucket) =>
-      signPaths(supabase, bucket, wanted.filter((w) => w.bucket === bucket).map((w) => w.path)),
-    ),
-  );
+  const urls = await signPaths(supabase, ENHANCED_BUCKET, wanted.map((w) => w.path));
 
   const thumbnails: Record<string, string> = {};
   for (const w of wanted) {
-    const url = (w.bucket === ENHANCED_BUCKET ? enhancedUrls : originalUrls).get(w.path);
+    const url = urls.get(w.path);
     if (url) thumbnails[w.id] = url;
   }
   return thumbnails;
@@ -230,7 +240,7 @@ export function applyPhotoChange(photos: Photo[], userId: string, change: PhotoC
   const index = photos.findIndex((p) => p.id === row.id);
   if (index === -1) {
     if (change.eventType !== 'INSERT') return photos;
-    // Newest first by capture date (else upload date); an upload lands in Today.
+    // Newest day first, as the gallery groups; an upload lands in Today.
     const at = photos.findIndex((p) => compareTaken(row, p) < 0);
     return at === -1 ? [...photos, row] : [...photos.slice(0, at), row, ...photos.slice(at)];
   }

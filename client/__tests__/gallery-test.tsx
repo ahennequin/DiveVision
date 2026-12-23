@@ -67,7 +67,7 @@ describe('tiles', () => {
     ['retrying (queued again)', tile('3', 'pending', { retry_count: 1 }), 'Retrying'],
     ['retrying (enhancing again)', tile('4', 'processing', { retry_count: 2 }), 'Retrying'],
     ['failed', tile('5', 'failed', { failure_reason: 'internal_error' }), 'Failed'],
-  ])('%s shows its badge and the Original, dimmed or grey', async (_name, photo, badge) => {
+  ])('%s shows its badge and its thumbnail, dimmed or grey', async (_name, photo, badge) => {
     showPhotos([photo], { [photo.id]: url(photo) });
     await render(<GalleryScreen />);
     expect(screen.getByText(badge)).toBeOnTheScreen();
@@ -92,6 +92,16 @@ describe('tiles', () => {
     expect(screen.getByTestId('tile-shimmer')).toBeOnTheScreen();
     expect(screen.getByText('Enhancing…')).toBeOnTheScreen();
   });
+
+  it('a failed tile with no image URL is a grey well with its badge, not a shimmer', async () => {
+    showPhotos([tile('8', 'failed', { failure_reason: 'internal_error' })]);
+    await render(<GalleryScreen />);
+    expect(screen.queryByTestId('tile-shimmer')).toBeNull();
+    expect(screen.getByText('Failed')).toBeOnTheScreen();
+    const image = screen.getByRole('button', { name: /^Photo from/ }).children[0];
+    const filter = typeof image === 'string' ? undefined : flat(image.props.style).filter;
+    expect(filter).toMatch(/grayscale/);
+  });
 });
 
 describe('day headings', () => {
@@ -111,7 +121,7 @@ describe('day headings', () => {
       at('4', null),
     ]);
     await render(<GalleryScreen />);
-    const titles = ['Today', 'Yesterday', 'March 14, 2020', 'May 1, 2020'];
+    const titles = ['Today', 'Yesterday', 'May 1, 2020', 'March 14, 2020'];
     expect(headings()).toHaveLength(titles.length);
     titles.forEach((title, i) => expect(within(headings()[i]).getByText(title)).toBeOnTheScreen());
   });
