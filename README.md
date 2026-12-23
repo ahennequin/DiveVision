@@ -138,7 +138,10 @@ All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorizati
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket, and `thumbnail_path`: a JPEG with a long edge of at most 512 px, without
 EXIF, next to it; null for Photos enhanced before thumbnails existed or whose thumbnail could not
-be stored) or `failed` (with `failure_reason` `unreadable_image` or `internal_error`). While a
+be stored) or `failed` (with `failure_reason` `unreadable_image` or `internal_error`). At upload
+the API also stores `original_thumbnail_path`, the same kind of thumbnail made from the Original
+(EXIF orientation applied, no EXIF), so the gallery can show a photo that is still processing or
+failed; it is null for photos uploaded before it existed or whose thumbnail could not be stored. While a
 photo is `pending`/`processing`, a `retry_count` above 0 means the server hit a problem and is
 retrying on its own; see `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
 
@@ -146,7 +149,7 @@ At upload the API also reads the Original's EXIF capture date and GPS position a
 the `photos` row as `captured_at` (the camera's local time as written, no time zone assumed),
 `latitude` and `longitude`; each is null when the photo has none, when its EXIF is unreadable
 (the upload still succeeds), and for photos uploaded before they existed. Owner-only like the rest
-of the row; the Enhanced Image and the thumbnail carry none of it.
+of the row; the Enhanced Image and the thumbnails carry none of it.
 
 The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
 without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds
