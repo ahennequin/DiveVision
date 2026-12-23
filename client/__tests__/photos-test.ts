@@ -6,6 +6,7 @@ import {
   tileStatus,
   getMyPhoto,
   listMyPhotos,
+  signEnhancedImages,
   signPhotoImages,
   signThumbnails,
   subscribeToMyPhotos,
@@ -273,5 +274,36 @@ describe('days', () => {
       ({ eventType: 'INSERT', new: row, old: {} }) as unknown as PhotoChange;
     expect(applyPhotoChange([old], USER_ID, insert(fresh))).toEqual([fresh, old]);
     expect(applyPhotoChange([old], USER_ID, insert(shot))).toEqual([shot, old]);
+  });
+});
+
+describe('signEnhancedImages', () => {
+  const completed = (n: number, path: string | null) =>
+    makePhoto({
+      id: `aaaaaaaa-0000-4000-8000-00000000010${n}`,
+      status: 'completed',
+      processed_path: path,
+    });
+
+  it('signs the Enhanced Image of each completed Photo of the User in one batch', async () => {
+    const supabase = fakeSupabase();
+    const a = completed(1, `${USER_ID}/a.jpg`);
+    const b = completed(2, `${USER_ID}/b.jpg`);
+    const urls = await signEnhancedImages(supabase.client, USER_ID, [a, b]);
+    expect(urls).toEqual({
+      [a.id]: `https://signed.test/processedimages/${USER_ID}/a.jpg`,
+      [b.id]: `https://signed.test/processedimages/${USER_ID}/b.jpg`,
+    });
+    expect(supabase.signed).toEqual([{ bucket: 'processedimages', paths: [`${USER_ID}/a.jpg`, `${USER_ID}/b.jpg`] }]);
+  });
+
+  it('skips Photos that are not completed or whose path is not in the User’s folder', async () => {
+    const supabase = fakeSupabase();
+    const foreign = completed(3, `${OTHER_USER_ID}/c.jpg`);
+    const processing = makePhoto({ status: 'processing', processed_path: `${USER_ID}/d.jpg` });
+    await expect(
+      signEnhancedImages(supabase.client, USER_ID, [foreign, processing, completed(4, null)]),
+    ).resolves.toEqual({});
+    expect(supabase.signed).toEqual([]);
   });
 });

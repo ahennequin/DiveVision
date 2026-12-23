@@ -228,6 +228,29 @@ export async function signPhotoImages(
   };
 }
 
+/**
+ * Signed URLs of the Enhanced Images of the given completed Photos, keyed by photo id; a Photo
+ * that is not completed, or whose image could not be signed, has no entry.
+ */
+export async function signEnhancedImages(
+  supabase: SupabaseClient,
+  userId: string,
+  photos: Photo[],
+): Promise<Record<string, string>> {
+  const wanted = photos.flatMap((p) =>
+    p.status === 'completed' && ownPath(userId, p.processed_path)
+      ? [{ id: p.id, path: p.processed_path }]
+      : [],
+  );
+  const urls = await signPaths(supabase, ENHANCED_BUCKET, wanted.map((w) => w.path));
+  const signed: Record<string, string> = {};
+  for (const w of wanted) {
+    const url = urls.get(w.path);
+    if (url) signed[w.id] = url;
+  }
+  return signed;
+}
+
 export type PhotoChange = RealtimePostgresChangesPayload<Photo>;
 
 /** Apply one Realtime change to a newest-first list of the User's Photos. */

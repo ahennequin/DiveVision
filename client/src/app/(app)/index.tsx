@@ -1,5 +1,5 @@
-import { useIsFocused, useRouter } from 'expo-router';
-import { useMemo, useState, type ReactNode } from 'react';
+import { Stack, useIsFocused, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Clock, Upload } from 'lucide-react-native';
 import { ActivityIndicator, FlatList, View } from 'react-native';
@@ -11,6 +11,7 @@ import { Button } from '@/components/Button';
 import { DayHeading } from '@/components/DayHeading';
 import { DropZone } from '@/components/DropZone';
 import { Notice } from '@/components/Notice';
+import { SelectionBar } from '@/components/SelectionBar';
 import { Text } from '@/components/Text';
 import { Tile, type TileState } from '@/components/Tile';
 import { TileBadge } from '@/components/TileBadge';
@@ -19,13 +20,23 @@ import { UploadRing } from '@/components/UploadRing';
 import { ErrorMessage } from '@/components/ui';
 import { useLocale } from '@/i18n/useLanguage';
 import { useUserId } from '@/lib/auth';
+import { imageSaver } from '@/lib/imageSaver';
+import { photoFilename } from '@/lib/photoFilename';
+import { getSupabase } from '@/lib/supabase';
 import { assetFromFile, pickPhotos, toResults } from '@/lib/pickPhoto';
 import { demoPair } from '@/lib/demoPair';
 import { formatReopening } from '@/lib/quota';
 import { useBulkUpload, type PendingUpload } from '@/lib/useBulkUpload';
 import { useFileDrop } from '@/lib/useFileDrop';
 import { useUploadLimit } from '@/lib/useUploadLimit';
-import { TILE_STATUS_KEY, dayKeyOf, groupByDay, tileStatus, type Photo, type TileStatus } from '@/lib/photos';
+import {
+  TILE_STATUS_KEY,
+  dayKeyOf,
+  groupByDay,
+  signEnhancedImages,
+  tileStatus, type Photo,
+  type TileStatus,
+} from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
@@ -45,7 +56,7 @@ const TILE_STATE: Record<TileStatus, TileState> = {
  */
 type Row =
   | { key: string; type: 'pending'; uploads: PendingUpload[]; total: number }
-  | { key: string; type: 'heading'; day: string; count: number }
+  | { key: string; type: 'heading'; day: string; count: number; photos: Photo[] }
   | { key: string; type: 'tiles'; photos: Photo[] };
 
 function toRows(photos: Photo[], columns: number, pending: PendingUpload[], total: number): Row[] {
@@ -55,7 +66,7 @@ function toRows(photos: Photo[], columns: number, pending: PendingUpload[], tota
     rows.push({ key: `upload-${chunk[0].key}`, type: 'pending', uploads: chunk, total });
   }
   for (const { day, photos: inDay } of groupByDay(photos)) {
-    rows.push({ key: `day-${day}`, type: 'heading', day, count: inDay.length });
+    rows.push({ key: `day-${day}`, type: 'heading', day, count: inDay.length, photos: inDay });
     for (let i = 0; i < inDay.length; i += columns) {
       const chunk = inDay.slice(i, i + columns);
       rows.push({ key: `${day}-${chunk[0].id}`, type: 'tiles', photos: chunk });
@@ -63,6 +74,11 @@ function toRows(photos: Photo[], columns: number, pending: PendingUpload[], tota
   }
   return rows;
 }
+
+/** Only a completed Photo has an Enhanced Image to download, so only it can be selected. */
+const isSelectable = (photo: Photo) => photo.status === 'completed';
+
+const zipName = () => `divevision-photos-${dayKeyOf(new Date())}.zip`;
 
 export default function GalleryScreen() {
   const { t } = useTranslation();
@@ -94,6 +110,71 @@ export default function GalleryScreen() {
   const docked = breakpoint === 'compact';
   const listWidth = docked ? contentWidth : contentWidth - 2 * margin;
   const tileSize = Math.floor((listWidth - gap * (columns - 1)) / columns);
+
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [downloading, setDownloading] = useState(false);
+  const [zipFailed, setZipFailed] = useState(0);
+  const [zipError, setZipError] = useState<unknown>(null);
+  // Select mode is web-only until the native saver exists (ticket P3-4).
+  const canSelect = imageSaver.canDownloadZip && photos.some(isSelectable);
+  const selectedPhotos = useMemo(
+    () => photos.filter((p) => isSelectable(p) && selected.has(p.id)),
+    [photos, selected],
+  );
+
+  const startSelecting = () => {
+    setZipFailed(0);
+    setZipError(null);
+    setSelecting(true);
+  };
+  const stopSelecting = () => {
+    setSelecting(false);
+    setZipError(null);
+    setSelected(new Set());
+  };
+  const toggle = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+  /** "Select day": ticks the day's Photos, or unticks them if they all are already. */
+  const toggleDay = (inDay: Photo[]) => {
+    const ids = inDay.filter(isSelectable).map((p) => p.id);
+    setSelected((current) => {
+      const next = new Set(current);
+      const all = ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (all) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const download = async () => {
+    setZipFailed(0);
+    setZipError(null);
+    setDownloading(true);
+    try {
+      const urls = await signEnhancedImages(getSupabase(), userId, selectedPhotos);
+      const withUrl = selectedPhotos.filter((p) => urls[p.id]);
+      const unsigned = selectedPhotos.length - withUrl.length;
+      const result = await imageSaver.downloadZip(
+        withUrl.map((p) => ({ url: urls[p.id], filename: photoFilename(p, 'enhanced') })),
+        zipName(),
+      );
+      // Photos that could not be fetched are reported; the rest are in the zip.
+      stopSelecting();
+      setZipFailed(unsigned + result.failed.length);
+    } catch (e) {
+      setZipError(e);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const upload = async () => {
     setPickError(null);
@@ -151,6 +232,7 @@ export default function GalleryScreen() {
   const renderTile = (photo: Photo) => {
     const status = tileStatus(photo);
     const uri = thumbnails[photo.id];
+    const selectable = selecting && isSelectable(photo);
     return (
       <Tile
         key={photo.id}
@@ -159,12 +241,16 @@ export default function GalleryScreen() {
         // No thumbnail URL (the full-size Original is never signed for a tile): a shimmer, except
         // a failed tile, which stays a plain grey well.
         state={uri || status === 'failed' ? TILE_STATE[status] : 'loading'}
+        selected={selecting ? selectable && selected.has(photo.id) : undefined}
         badge={<TileBadge status={status} />}
         accessibilityLabel={t('gallery.tileLabel', {
           date: formatDateTime(photo.created_at),
           status: t(TILE_STATUS_KEY[status]),
         })}
-        onPress={() => router.push({ pathname: '/photos/[id]', params: { id: photo.id } })}
+        onPress={() => {
+          if (!selecting) router.push({ pathname: '/photos/[id]', params: { id: photo.id } });
+          else if (selectable) toggle(photo.id);
+        }}
       />
     );
   };
@@ -176,7 +262,15 @@ export default function GalleryScreen() {
       </View>
     ) : item.type === 'heading' ? (
       <View style={docked ? { paddingHorizontal: margin } : null}>
-        <DayHeading title={dayTitle(item.day)} count={String(item.count)} />
+        <DayHeading
+          title={dayTitle(item.day)}
+          count={String(item.count)}
+          selectDay={
+            selecting && item.photos.some(isSelectable)
+              ? { label: t('gallery.select.day'), onPress: () => toggleDay(item.photos) }
+              : undefined
+          }
+        />
       </View>
     ) : (
       <View style={{ flexDirection: 'row', gap }}>{item.photos.map(renderTile)}</View>
@@ -230,14 +324,47 @@ export default function GalleryScreen() {
       </Notice>
     );
   }
+  const downloadButton = (
+    <Button
+      label={
+        selectedPhotos.length === 0
+          ? t('gallery.select.downloadNone')
+          : t('gallery.select.download', { count: selectedPhotos.length })
+      }
+      onPress={download}
+      busy={downloading}
+      disabled={selectedPhotos.length === 0}
+      fill={docked}
+    />
+  );
+  const selectButton = canSelect ? (
+    <Button
+      label={t('gallery.select.start')}
+      onPress={startSelecting}
+      variant="ghost"
+      fill={false}
+      size={docked ? 'compact' : 'default'}
+    />
+  ) : null;
   // One refused file is explained by its own reason; several are counted.
-  const problem = pickError ?? (errors.length === 1 ? errors[0] : null) ?? error;
+  const problem = zipError ?? pickError ?? (errors.length === 1 ? errors[0] : null) ?? error;
   // A batch in flight shows its tiles and progress, never the empty state.
   const empty = !loading && photos.length === 0 && !uploading;
 
   return (
     <View style={styles.screen}>
-      {docked || empty ? null : (
+      <Stack.Screen options={{ headerShown: !selecting }} />
+      {selecting ? (
+        <View style={{ width: contentWidth }}>
+          <SelectionBar
+            title={t('gallery.select.count', { count: selectedPhotos.length })}
+            cancelLabel={t('gallery.select.cancel')}
+            onCancel={stopSelecting}
+            trailing={docked ? undefined : downloadButton}
+          />
+        </View>
+      ) : null}
+      {docked || empty || selecting ? null : (
         <View style={[styles.toolbar, { width: contentWidth, paddingHorizontal: margin }]}>
           <View style={several ? styles.progress : styles.action}>
             {uploadButton}
@@ -247,13 +374,26 @@ export default function GalleryScreen() {
               </Text>
             )}
           </View>
+          {selectButton}
           {notice ? <View style={styles.notice}>{notice}</View> : null}
         </View>
       )}
+      {docked && !empty && !selecting && selectButton ? (
+        <View style={[styles.selectRow, { width: contentWidth, paddingHorizontal: margin }]}>
+          {selectButton}
+        </View>
+      ) : null}
       {errors.length > 1 ? (
         <View style={[styles.problem, { width: contentWidth, paddingHorizontal: margin }]}>
           <Notice tone="danger" alert>
             {t('gallery.refused', { count: errors.length })}
+          </Notice>
+        </View>
+      ) : null}
+      {zipFailed > 0 && !selecting ? (
+        <View style={[styles.problem, { width: contentWidth, paddingHorizontal: margin }]}>
+          <Notice tone="warn" alert>
+            {t('gallery.select.partial', { count: zipFailed })}
           </Notice>
         </View>
       ) : null}
@@ -304,9 +444,13 @@ export default function GalleryScreen() {
       />
       {dropping ? <DropZone title={t('gallery.drop')} hint={t('gallery.dropHint')} /> : null}
       {docked && !empty ? (
-        <UploadDock notice={notice} hint={several ? undefined : t('gallery.uploadHint')}>
-          {uploadButton}
-        </UploadDock>
+        selecting ? (
+          <UploadDock>{downloadButton}</UploadDock>
+        ) : (
+          <UploadDock notice={notice} hint={several ? undefined : t('gallery.uploadHint')}>
+            {uploadButton}
+          </UploadDock>
+        )
       ) : null}
     </View>
   );
@@ -319,6 +463,7 @@ const makeStyles = ({ colors }: Theme) =>
     action: { gap: space[1], alignItems: 'flex-start' },
     progress: { flex: 1 },
     notice: { flex: 1 },
+    selectRow: { alignItems: 'flex-end', paddingTop: space[2] },
     problem: { paddingBottom: space[3] },
     list: { paddingBottom: space[6] },
     empty: { alignItems: 'center', gap: space[3], padding: space[6] },
