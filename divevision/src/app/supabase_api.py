@@ -315,6 +315,11 @@ def mark_photo_processing(photo_id: str) -> bool:
     return _update_photo(photo_id, {"status": "processing"})
 
 
+def record_photo_retry(photo_id: str, retry_count: int) -> bool:
+    """Tell the owner's client the server is retrying `photo_id` (best effort)."""
+    return _update_photo(photo_id, {"retry_count": retry_count})
+
+
 def mark_photo_completed(
     photo_id: str, processed_path: str, thumbnail_path: str | None = None
 ) -> bool:
@@ -322,6 +327,7 @@ def mark_photo_completed(
         photo_id,
         {
             "status": "completed",
+            "retry_count": 0,
             "processed_path": processed_path,
             "thumbnail_path": thumbnail_path,
         },
@@ -377,8 +383,13 @@ def set_thumbnail_path(photo_id: str, thumbnail_path: str) -> bool:
         return bool(response.data)
 
 
-def mark_photo_failed(photo_id: str) -> bool:
-    return _update_photo(photo_id, {"status": "failed"})
+# Why a photo failed; the values of `photos.failure_reason`.
+FAILURE_UNREADABLE_IMAGE = "unreadable_image"
+FAILURE_INTERNAL_ERROR = "internal_error"
+
+
+def mark_photo_failed(photo_id: str, reason: str = FAILURE_INTERNAL_ERROR) -> bool:
+    return _update_photo(photo_id, {"status": "failed", "failure_reason": reason})
 
 
 def requeue_failed_photo(photo_id: str, user_id: str) -> bool | None:
@@ -391,7 +402,7 @@ def requeue_failed_photo(photo_id: str, user_id: str) -> bool | None:
         response = (
             get_admin_client()
             .table("photos")
-            .update({"status": "pending"})
+            .update({"status": "pending", "failure_reason": None, "retry_count": 0})
             .eq("id", photo_id)
             .eq("user_id", user_id)
             .eq("status", "failed")
@@ -507,7 +518,7 @@ def fail_unfinished_photo(photo_id: str) -> bool:
         response = (
             get_admin_client()
             .table("photos")
-            .update({"status": "failed"})
+            .update({"status": "failed", "failure_reason": FAILURE_INTERNAL_ERROR})
             .eq("id", photo_id)
             .in_("status", _UNFINISHED_STATUSES)
             .execute()
