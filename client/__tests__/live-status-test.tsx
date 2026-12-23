@@ -52,6 +52,19 @@ describe('useMyPhotos', () => {
     expect(mockSupabase.subscriptions).toBe(0);
   });
 
+  it('signs no tile URLs for a screen that only needs the list', async () => {
+    const { result } = await renderHook(() => useMyPhotos(USER_ID, { thumbnails: false }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.photos).toEqual([pending]);
+    const completed = { ...pending, status: 'completed' as const, processed_path: processedPath };
+    await act(async () => {
+      mockSupabase.emit({ eventType: 'UPDATE', new: completed });
+    });
+    expect(result.current.photos).toEqual([completed]);
+    expect(mockSupabase.signed).toEqual([]);
+    expect(result.current.thumbnails).toEqual({});
+  });
+
   it('drops a photo deleted elsewhere in the app', async () => {
     const { result } = await renderHook(() => useMyPhotos(USER_ID));
     await waitFor(() => expect(result.current.photos).toHaveLength(1));

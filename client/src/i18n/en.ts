@@ -82,6 +82,9 @@ const en = {
   },
   photo: {
     title: 'Photo',
+    previous: 'Previous photo',
+    next: 'Next photo',
+    position: 'Photo {{position}} of {{total}}',
     notFound: 'This photo does not exist',
     back: 'Back to my photos',
     waiting: 'Waiting to be enhanced…',

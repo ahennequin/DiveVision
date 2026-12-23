@@ -100,6 +100,34 @@ export function groupByDay(photos: Photo[]): DayGroup[] {
     .map(([day, list]) => ({ day, photos: list }));
 }
 
+/** Photos in the order the gallery shows them: newest day first, a day's Photos together. */
+export function galleryOrder(photos: Photo[]): Photo[] {
+  return groupByDay(photos).flatMap((group) => group.photos);
+}
+
+export type Neighbours = {
+  /** 1-based place of the Photo in the gallery. */
+  position: number;
+  total: number;
+  /** The Photo before it in gallery order (null at the start). */
+  previousId: string | null;
+  /** The Photo after it in gallery order (null at the end). */
+  nextId: string | null;
+};
+
+/** Where `photoId` sits in the gallery, or null when it is not in `photos` (deleted, not loaded). */
+export function neighboursOf(photos: Photo[], photoId: string): Neighbours | null {
+  const ordered = galleryOrder(photos);
+  const index = ordered.findIndex((p) => p.id === photoId);
+  if (index < 0) return null;
+  return {
+    position: index + 1,
+    total: ordered.length,
+    previousId: index > 0 ? ordered[index - 1].id : null,
+    nextId: index < ordered.length - 1 ? ordered[index + 1].id : null,
+  };
+}
+
 /*
  * Every read filters on `user_id` explicitly instead of trusting RLS alone, so
  * Photos made public later (an additive SELECT policy) never appear here.

@@ -19,8 +19,12 @@ export default function SignedInLayout() {
           <AppBar
             title={typeof options.title === 'string' ? options.title : undefined}
             onBack={back ? navigation.goBack : undefined}
+            // A screen's own top-bar control (the Photo screen's pager) shows even without a back
+            // entry, e.g. a Photo opened from a link or after a reload.
             trailing={
-              back ? undefined : (
+              options.headerRight ? (
+                options.headerRight({ canGoBack: !!back })
+              ) : back ? undefined : (
                 <IconButton
                   icon={CircleUser}
                   label={t('gallery.account')}

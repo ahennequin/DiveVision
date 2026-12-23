@@ -21,8 +21,11 @@ type MyPhotos = {
   refresh: () => void;
 };
 
-/** The User's gallery: paged from Supabase, kept current over Realtime. */
-export function useMyPhotos(userId: string): MyPhotos {
+/**
+ * The User's gallery: paged from Supabase, kept current over Realtime. Without `thumbnails` no
+ * tile URLs are signed, for a screen that only needs the list.
+ */
+export function useMyPhotos(userId: string, { thumbnails: signs = true } = {}): MyPhotos {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -42,9 +45,9 @@ export function useMyPhotos(userId: string): MyPhotos {
     async (offset: number, limit: number) => {
       const supabase = getSupabase();
       const page = await listMyPhotos(supabase, userId, offset, limit);
-      return { page, urls: await signThumbnails(supabase, userId, page) };
+      return { page, urls: signs ? await signThumbnails(supabase, userId, page) : {} };
     },
-    [userId],
+    [userId, signs],
   );
 
   /** Run gallery fetches one at a time, each against the list the previous one left. */
@@ -100,7 +103,7 @@ export function useMyPhotos(userId: string): MyPhotos {
       userId,
       (change) => {
         update((current) => applyPhotoChange(current, userId, change));
-        if (change.eventType !== 'DELETE' && change.new.user_id === userId) {
+        if (signs && change.eventType !== 'DELETE' && change.new.user_id === userId) {
           // A new row, or a completed one, needs a (new) thumbnail URL.
           signThumbnails(getSupabase(), userId, [change.new])
             .then((urls) => setThumbnails((current) => ({ ...current, ...urls })))
@@ -114,7 +117,7 @@ export function useMyPhotos(userId: string): MyPhotos {
       generation.current += 1;
       unsubscribe();
     };
-  }, [userId, refresh, update]);
+  }, [userId, signs, refresh, update]);
 
   useEffect(
     () =>
