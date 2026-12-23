@@ -5,6 +5,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 
 import { useLocale } from '@/i18n/useLanguage';
 import { LEGAL_DRAFT, LEGAL_TEXTS, LEGAL_UPDATED, LEGAL_VERSION, type LegalPage } from '@/legal';
+import { useSession } from '@/lib/auth';
 import { useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { borderWidths, radii, sizes, space } from '@/theme/tokens';
 
@@ -56,13 +57,17 @@ const makeStyles = ({ colors }: Theme) =>
     },
   }) satisfies StyleMap;
 
-/** The header of the legal pages, which also serves signed-out visitors: the name and the language picker. */
+/**
+ * The header of the legal pages, which also serves signed-out visitors: the name and the language
+ * picker. Signed out, the name leads to sign-in, since `/` is guarded and a link to it does nothing.
+ */
 function PublicHeader() {
   const { t } = useTranslation();
+  const { session } = useSession();
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.header}>
-      <Link href="/" asChild>
+      <Link href={session ? '/' : '/sign-in'} asChild>
         <Pressable accessibilityRole="link" accessibilityLabel={t('common.appName')}>
           <Wordmark />
         </Pressable>

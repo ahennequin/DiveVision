@@ -9,10 +9,15 @@ import SignUpScreen from '@/app/sign-up';
 import { setLanguage } from '@/i18n';
 import { LANGUAGES } from '@/i18n/languages';
 import { LEGAL_DRAFT, LEGAL_PAGES, LEGAL_TEXTS, LEGAL_VERSION, type LegalDocument } from '@/legal';
+import { useSession } from '@/lib/auth';
 import { POLICY_VERSION } from '@/lib/policy';
 
 jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
-jest.mock('@/lib/auth', () => ({ signIn: jest.fn(), signUp: jest.fn() }));
+jest.mock('@/lib/auth', () => ({
+  signIn: jest.fn(),
+  signUp: jest.fn(),
+  useSession: jest.fn(() => ({ session: null, loading: false })),
+}));
 
 const SCREENS = {
   privacy: LegalPrivacyScreen,
@@ -104,6 +109,22 @@ describe.each(CODES)('the legal routes in %s, signed out', (code) => {
     expect(screen.getByText(new RegExp(`${LEGAL_VERSION}.*${LEGAL_VERSION.slice(0, 4)}$`))).toBeOnTheScreen();
     // The shared footer links to all four pages.
     for (const p of LEGAL_PAGES) expect(screen.getByTestId(`link:/legal/${p}`)).toBeOnTheScreen();
+  });
+});
+
+describe('the legal page header', () => {
+  // Signed out, `/` is guarded and in-app navigation to it is ignored, so the name must lead to sign-in.
+  it('leads a signed-out visitor to sign-in', async () => {
+    await render(<LegalPrivacyScreen />);
+    expect(screen.getByTestId('link:/sign-in')).toBeOnTheScreen();
+    expect(screen.queryByTestId('link:/')).toBeNull();
+  });
+
+  it('leads a signed-in User to the gallery', async () => {
+    jest.mocked(useSession).mockReturnValueOnce({ session: { user: { id: 'u' } } as never, loading: false });
+    await render(<LegalPrivacyScreen />);
+    expect(screen.getByTestId('link:/')).toBeOnTheScreen();
+    expect(screen.queryByTestId('link:/sign-in')).toBeNull();
   });
 });
 
