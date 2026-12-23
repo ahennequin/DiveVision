@@ -18,7 +18,6 @@ logger = logging.getLogger(__name__)
 _EXIF_IFD = 0x8769
 _GPS_IFD = 0x8825
 _DATETIME_ORIGINAL = 0x9003
-_DATETIME_DIGITIZED = 0x9004
 _GPS_LATITUDE_REF, _GPS_LATITUDE = 1, 2
 _GPS_LONGITUDE_REF, _GPS_LONGITUDE = 3, 4
 
@@ -88,11 +87,7 @@ def extract_metadata(original: bytes) -> PhotoMetadata:
         logger.warning("Could not read the EXIF of an upload", exc_info=True)
         return PhotoMetadata()
 
-    captured_at = None
-    for tag in (_DATETIME_ORIGINAL, _DATETIME_DIGITIZED):
-        captured_at = _parse_captured_at(exif_ifd.get(tag))
-        if captured_at:
-            break
+    captured_at = _parse_captured_at(exif_ifd.get(_DATETIME_ORIGINAL))
     position = _parse_position(gps)
     return PhotoMetadata(
         captured_at=captured_at,
