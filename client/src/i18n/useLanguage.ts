@@ -18,6 +18,7 @@ export function useLocale() {
   const dateLocale = dateLocaleFor(language);
   return {
     language,
+    dateLocale,
     formatDateTime: (value: string | number | Date) => new Date(value).toLocaleString(dateLocale),
   };
 }

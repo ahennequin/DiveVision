@@ -52,6 +52,45 @@ describe('createApiClient', () => {
     expect((error as Error).message).not.toContain('You have reached');
   });
 
+  it('carries the Retry-After seconds of a refused upload', async () => {
+    const fetch = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ detail: 'x', code: 'daily_upload_limit_reached' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '1800' },
+        }),
+    );
+    const api = createApiClient({
+      baseUrl: BASE_URL,
+      getAccessToken: async () => 'access-token',
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+    await expect(api.uploadPhoto(new Blob(['x']), 'a.jpg')).rejects.toMatchObject({
+      status: 429,
+      code: 'daily_upload_limit_reached',
+      retryAfter: 1800,
+    });
+  });
+
+  it('reads the quota', async () => {
+    const usage = {
+      photos_stored: 3,
+      photos_limit: 50,
+      uploads_today: 2,
+      uploads_limit: 10,
+      resets_at: '2026-12-24T00:00:00Z',
+    };
+    const { api, requests } = setup({ status: 200, body: usage });
+    await expect(api.getQuota()).resolves.toEqual(usage);
+    expect(requests[0].url).toBe(`${BASE_URL}/quota/`);
+    expect(requests[0].headers.get('Authorization')).toBe('Bearer access-token');
+  });
+
+  it('reports a failing quota read', async () => {
+    const { api } = setup({ status: 502, body: { detail: 'Could not read the quota' } });
+    await expect(api.getQuota()).rejects.toMatchObject({ status: 502 });
+  });
+
   it('reports a status alone when the body has no code', async () => {
     const { api } = setup({ status: 413, body: { detail: 'Image is too large' } });
     const upload = api.uploadPhoto(new Blob(['x']), 'big.jpg');

@@ -487,6 +487,23 @@ def test_cors_allows_configured_expo_origin():
     assert response.headers["access-control-allow-origin"] == origin
 
 
+def test_cors_allows_the_quota_read_and_exposes_retry_after():
+    origin = main.CORS_ALLOWED_ORIGINS[0]
+    preflight = client.options(
+        "/quota/",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert preflight.status_code == 200
+    assert "GET" in preflight.headers["access-control-allow-methods"]
+
+    actual = client.get("/quota/", headers={"Origin": origin})
+    assert "Retry-After" in actual.headers["access-control-expose-headers"]
+
+
 def test_cors_rejects_unknown_origin():
     response = client.options(
         "/photos/",

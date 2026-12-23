@@ -39,6 +39,15 @@ const en = {
     empty: 'No photos yet. Upload an underwater photo to enhance it.',
     loadMore: 'Load more',
     tileLabel: 'Photo from {{date}}, {{status}}',
+    quota: {
+      nearPhotos: 'You have stored {{used}} of {{limit}} photos.',
+      nearUploads: 'You have uploaded {{used}} of {{limit}} photos today.',
+      photosTitle: 'Photo limit reached',
+      photosBody: 'Delete a photo to upload another.',
+      dailyTitle: 'Daily upload limit reached',
+      dailyBody: 'Uploads reopen at {{time}}.',
+      dailyBodyNoTime: 'Uploads reopen tomorrow.',
+    },
   },
   photo: {
     title: 'Photo',
