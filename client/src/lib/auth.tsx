@@ -105,7 +105,11 @@ export function webUrl(path: string): string | undefined {
 
 /** Sends the confirmation email of an account that has not confirmed it yet. */
 export async function resendConfirmation(email: string): Promise<void> {
-  const { error } = await getSupabase().auth.resend({ type: 'signup', email });
+  const { error } = await getSupabase().auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: webUrl('/') },
+  });
   if (error) {
     throw new AuthFailure(error.code);
   }

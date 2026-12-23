@@ -33,7 +33,7 @@ afterEach(() => {
 
 it('resends the sign-up confirmation', async () => {
   await resendConfirmation('a@b.test');
-  expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'a@b.test' });
+  expect(auth.resend.mock.calls[0][0]).toMatchObject({ type: 'signup', email: 'a@b.test' });
 });
 
 describe('emailed links open the web app', () => {
@@ -46,6 +46,8 @@ describe('emailed links open the web app', () => {
     });
     await signUp('a@b.test', 'secret1', consent);
     expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe('https://web.test/');
+    await resendConfirmation('a@b.test');
+    expect(auth.resend.mock.calls[0][0].options.emailRedirectTo).toBe('https://web.test/');
   });
 
   it('on native, at EXPO_PUBLIC_WEB_URL without its trailing slash', async () => {
@@ -57,6 +59,8 @@ describe('emailed links open the web app', () => {
     });
     await signUp('a@b.test', 'secret1', consent);
     expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe('https://divevision.test/');
+    await resendConfirmation('a@b.test');
+    expect(auth.resend.mock.calls[0][0].options.emailRedirectTo).toBe('https://divevision.test/');
   });
 
   it('on native without EXPO_PUBLIC_WEB_URL, leaving Supabase to use its site URL', async () => {
@@ -65,6 +69,8 @@ describe('emailed links open the web app', () => {
     expect(auth.resetPasswordForEmail.mock.calls[0][1].redirectTo).toBeUndefined();
     await signUp('a@b.test', 'secret1', consent);
     expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBeUndefined();
+    await resendConfirmation('a@b.test');
+    expect(auth.resend.mock.calls[0][0].options.emailRedirectTo).toBeUndefined();
   });
 });
 
