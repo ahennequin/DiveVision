@@ -2,10 +2,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ImageOff } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, View, type ImageStyle } from 'react-native';
 
 import { BeforeAfter } from '@/components/BeforeAfter';
 import { Button } from '@/components/Button';
+import { EnhancingSweep } from '@/components/EnhancingSweep';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { Icon } from '@/components/Icon';
 import { Notice } from '@/components/Notice';
@@ -20,7 +21,7 @@ import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { isInProgress } from '@/lib/photos';
 import { usePhoto } from '@/lib/usePhoto';
 import { useTheme, useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
-import { borderWidths, radii, sizes, space } from '@/theme/tokens';
+import { borderWidths, radii, sizes, space, states } from '@/theme/tokens';
 import { useLayout } from '@/theme/useLayout';
 
 /** Photos whose reveal has played in this session: it plays once per Photo (design report 5.9). */
@@ -92,6 +93,14 @@ export default function PhotoScreen() {
 
   const twoPanes = breakpoint === 'expanded';
 
+  // Waiting photos show the Original dimmed, a failed one in greyscale (design report 5.1); a CSS
+  // filter string, which React Native parses too and react-native-web passes through.
+  const originalFilter = isInProgress(photo)
+    ? `brightness(${states.waitingBrightness}) saturate(${states.waitingSaturation})`
+    : photo.status === 'failed'
+      ? `grayscale(1) brightness(${states.failedBrightness})`
+      : undefined;
+
   const stage = showsComparison ? (
     <BeforeAfter
       before={images.original!}
@@ -106,10 +115,11 @@ export default function PhotoScreen() {
         <Image
           testID="original-image"
           source={{ uri: images.original }}
-          style={styles.original}
+          style={[styles.original, originalFilter ? ({ filter: originalFilter } as ImageStyle) : null]}
           resizeMode="contain"
         />
       ) : null}
+      {photo.status === 'processing' ? <EnhancingSweep /> : null}
     </View>
   );
 
@@ -127,11 +137,19 @@ export default function PhotoScreen() {
           <Text>{photo.status === 'pending' ? t('photo.waiting') : t('photo.enhancing')}</Text>
         </View>
       ) : null}
-      {photo.status === 'failed' ? <Notice tone="danger">{t('photo.failed')}</Notice> : null}
+      {isInProgress(photo) && photo.retry_count > 0 ? (
+        <Notice tone="warn">{t('photo.retrying')}</Notice>
+      ) : null}
+      {photo.status === 'failed' ? (
+        <Notice tone="danger" title={t('photo.failedTitle')} alert>
+          {t(`photo.failed.${photo.failure_reason ?? 'internal_error'}`)}
+        </Notice>
+      ) : null}
       <ErrorMessage error={error ?? deleteError} />
       <PhotoActions
         photo={photo}
         images={images}
+        originalVariant={photo.status === 'failed' ? 'alt' : 'quiet'}
         trailing={
           <ConfirmButton
             label={t('photo.delete')}

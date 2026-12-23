@@ -16,6 +16,8 @@ type Props = {
   images: PhotoImages;
   /** Shown at the end of the quiet row, after "Download the original" (Delete). */
   trailing?: ReactNode;
+  /** How "Download the original" looks: a quiet link by default, a full `alt` button when it is the main way out (failed). */
+  originalVariant?: 'quiet' | 'alt';
   /** The platform's save and share; the web one by default. */
   saver?: ImageSaver;
 };
@@ -31,7 +33,7 @@ type PreparedShare = { url: string; open: () => Promise<void> } | { url: string;
  * quiet link whatever the status. Saving goes through `ImageSaver`, so the web and (later) the
  * native camera roll and share sheet differ only in that implementation.
  */
-export function PhotoActions({ photo, images, trailing, saver = defaultSaver }: Props) {
+export function PhotoActions({ photo, images, trailing, originalVariant = 'quiet', saver = defaultSaver }: Props) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -103,9 +105,19 @@ export function PhotoActions({ photo, images, trailing, saver = defaultSaver }: 
           onPress={share}
         />
       ) : null}
+      {originalFile && saver.canDownload && originalVariant === 'alt' ? (
+        <Button
+          label={t('photo.downloadOriginal')}
+          variant="alt"
+          icon={Download}
+          busy={busy === 'original'}
+          disabled={busy !== null}
+          onPress={() => void run('original', () => saver.download(originalFile))}
+        />
+      ) : null}
       <ErrorMessage error={error} />
       <View style={styles.links}>
-        {originalFile && saver.canDownload ? (
+        {originalFile && saver.canDownload && originalVariant === 'quiet' ? (
           <Button
             label={t('photo.downloadOriginal')}
             variant="quiet"

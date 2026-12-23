@@ -116,6 +116,28 @@ describe('usePhoto', () => {
     expect(result.current.photo?.status).toBe('completed');
   });
 
+  it('shows the retrying state when it appears over Realtime and clears it on completion', async () => {
+    const { result } = await renderHook(() => usePhoto(USER_ID, pending.id));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.photo?.retry_count).toBe(0);
+
+    await act(async () => {
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: { ...pending, status: 'processing', retry_count: 1 },
+      });
+    });
+    await waitFor(() => expect(result.current.photo?.retry_count).toBe(1));
+
+    await act(async () => {
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: { ...pending, status: 'processing', retry_count: 0 },
+      });
+    });
+    await waitFor(() => expect(result.current.photo?.retry_count).toBe(0));
+  });
+
   it("reports someone else's photo as not found", async () => {
     const { result } = await renderHook(() =>
       usePhoto(USER_ID, 'bbbbbbbb-0000-4000-8000-000000000002'),
