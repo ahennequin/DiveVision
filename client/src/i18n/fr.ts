@@ -41,6 +41,15 @@ const fr: Translation = {
     empty: 'Aucune photo pour le moment. Envoyez une photo sous-marine pour l’améliorer.',
     loadMore: 'Charger plus',
     tileLabel: 'Photo du {{date}}, {{status}}',
+    quota: {
+      nearPhotos: 'Vous avez enregistré {{used}} photos sur {{limit}}.',
+      nearUploads: 'Vous avez envoyé {{used}} photos sur {{limit}} aujourd’hui.',
+      photosTitle: 'Limite de photos atteinte',
+      photosBody: 'Supprimez une photo pour en envoyer une autre.',
+      dailyTitle: 'Limite d’envois quotidienne atteinte',
+      dailyBody: 'Les envois reprendront à {{time}}.',
+      dailyBodyNoTime: 'Les envois reprendront demain.',
+    },
   },
   photo: {
     title: 'Photo',

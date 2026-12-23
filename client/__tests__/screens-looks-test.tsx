@@ -11,7 +11,9 @@ import { makePhoto } from '@/test-utils/fakeSupabase';
 import { mockSearchParams } from '@/test-utils/mockRouter';
 
 jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
-jest.mock('@/lib/api', () => ({ getApi: () => ({}) }));
+jest.mock('@/lib/api', () => ({
+  getApi: () => ({ getQuota: () => Promise.reject(new Error('offline')) }),
+}));
 jest.mock('@/lib/auth', () => ({
   signIn: jest.fn(),
   signUp: jest.fn(),

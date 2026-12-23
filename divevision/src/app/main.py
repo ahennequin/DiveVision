@@ -128,8 +128,10 @@ app = _App(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOWED_ORIGINS,
-    allow_methods=["POST", "DELETE"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    # The web client reads the 429's `Retry-After` to say when uploads reopen.
+    expose_headers=["Retry-After"],
 )
 
 

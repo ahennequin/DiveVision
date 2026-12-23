@@ -28,7 +28,9 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
   channel (re)connects to catch up on missed changes.
 - **Writes go through the API** (`src/api/client.ts`): `POST /photos/` (upload, answers
   `pending` at once), `DELETE /photos/{id}/`, `DELETE /account/`, each with
-  `Authorization: Bearer <Supabase access token>`.
+  `Authorization: Bearer <Supabase access token>`. `GET /quota/` feeds the gallery's near-limit
+  line (from 80 % of either limit) and, with a 429's `code` and `Retry-After`, the limit notice
+  that disables Upload (`src/lib/useUploadLimit.ts`); if it fails the gallery stays quiet.
 
 ## Languages
 

@@ -3,6 +3,7 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import type { components, paths } from './schema';
 
 export type PhotoCreated = components['schemas']['PhotoCreated'];
+export type Quota = components['schemas']['Quota'];
 
 /** What `FormData.append` takes for a file: a web `Blob`, or a native `{ uri, name, type }`. */
 export type UploadFile = Blob | { uri: string; name: string; type: string };
@@ -10,11 +11,13 @@ export type UploadFile = Blob | { uri: string; name: string; type: string };
 export class ApiError extends Error {
   /**
    * `status` and the server's machine-readable `code` (when it sends one) pick the text the
-   * User sees (`describeError`); the server's own sentence is never shown.
+   * User sees (`describeError`); the server's own sentence is never shown. `retryAfter` is the
+   * `Retry-After` header of a refused upload, in seconds.
    */
   constructor(
     readonly status: number,
     readonly code?: string,
+    readonly retryAfter?: number,
   ) {
     super(`API request failed (${status}${code ? `, ${code}` : ''})`);
     this.name = 'ApiError';
@@ -33,10 +36,16 @@ function errorCode(body: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After');
+  const seconds = value === null || value.trim() === '' ? NaN : Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
 /**
  * The DiveVision API, typed from FastAPI's OpenAPI schema (`schema.d.ts`).
  *
- * Only uploads and deletions go through it; the client reads its Photos
+ * Only uploads, deletions and the quota read go through it; the client reads its Photos
  * straight from Supabase (see `lib/photos.ts`).
  */
 export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: ApiClientOptions) {
@@ -68,6 +77,15 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: A
           return form;
         },
       });
+      if (data === undefined) {
+        throw new ApiError(response.status, errorCode(error), retryAfterSeconds(response));
+      }
+      return data;
+    },
+
+    /** The User's usage of the two upload limits. */
+    async getQuota(): Promise<Quota> {
+      const { data, error, response } = await client.GET('/quota/');
       if (data === undefined) {
         throw new ApiError(response.status, errorCode(error));
       }

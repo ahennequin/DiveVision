@@ -34,7 +34,9 @@ jest.mock('expo-router', () => {
     }),
   };
 });
-jest.mock('@/lib/api', () => ({ getApi: () => ({}) }));
+jest.mock('@/lib/api', () => ({
+  getApi: () => ({ getQuota: () => Promise.reject(new Error('offline')) }),
+}));
 jest.mock('@/lib/auth', () => ({
   signIn: jest.fn(),
   signUp: jest.fn(),
@@ -44,7 +46,10 @@ jest.mock('@/lib/auth', () => ({
 }));
 jest.mock('@/lib/useMyPhotos', () => ({ useMyPhotos: jest.fn() }));
 jest.mock('@/lib/usePhoto', () => ({ usePhoto: jest.fn() }));
-jest.mock('@/lib/photoEvents', () => ({ notifyPhotoDeleted: jest.fn() }));
+jest.mock('@/lib/photoEvents', () => ({
+  notifyPhotoDeleted: jest.fn(),
+  onPhotoDeleted: () => () => {},
+}));
 
 function pairs(e: object, f: object): [string, string][] {
   return Object.entries(e).flatMap(([key, value]) => {
