@@ -4,7 +4,8 @@
  *
  * Nothing that identifies a person leaves the device: no user id, email or token, no URL (a page
  * URL can carry a sign-in token or a signed photo URL), no breadcrumbs, no session replay and no
- * performance tracing. The SDK is set up for errors only; `scrubEvent` is the last line of defence
+ * performance tracing, and no session, client report or native crash envelope (they skip
+ * `beforeSend`). The SDK is set up for JS errors only; `scrubEvent` is the last line of defence
  * and the switch is checked again right before sending.
  */
 import * as Sentry from '@sentry/react-native';
@@ -170,6 +171,11 @@ export function initErrorReporting(dsn: string = readDsn(), extra: Options = {})
     attachScreenshot: false,
     attachViewHierarchy: false,
     enableNativeNagger: false,
+    // Only events pass `beforeSend` (the switch and the scrubbing): no release-health sessions, no
+    // reports of dropped events, and no native crash reports, which the native SDK sends unscrubbed.
+    enableAutoSessionTracking: false,
+    sendClientReports: false,
+    enableNativeCrashHandling: false,
     beforeSend: (event: ErrorEvent) => (enabled ? scrubEvent(event) : null),
     ...extra,
   });

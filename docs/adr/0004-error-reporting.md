@@ -28,4 +28,4 @@ value is known. This is the one client-side write the project allows, because it
 auth API and not a table (`client/AGENTS.md`). A crash shows a "Something went wrong" screen with
 Reload and Back to my photos.
 
-The privacy policy must name hosted Sentry (EU) as a processor of these reports and the switch.
+Ticket C9's privacy policy draft must name hosted Sentry (EU) as a processor of these reports and the switch.

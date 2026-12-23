@@ -96,6 +96,24 @@ describe('what leaves the device', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('sends no envelope of any kind while the switch is off, nor reports of the dropped events later', async () => {
+    setReportsEnabled(false);
+    const { sent } = startWithFakeTransport();
+    Sentry.captureException(new Error('boom'));
+    Sentry.captureMessage('hello');
+    await Sentry.flush();
+    expect(sent).toHaveLength(0);
+
+    setReportsEnabled(true);
+    Sentry.captureException(new Error('later'));
+    await Sentry.flush();
+    await Sentry.close();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('"type":"session"');
+    expect(sent[0]).not.toContain('"type":"client_report"');
+    expect(sent[0]).not.toContain('discarded_events');
+  });
+
   it('is not sent, and Sentry is not started, without a DSN', async () => {
     const { sent, started } = startWithFakeTransport('');
     expect(started).toBe(false);
