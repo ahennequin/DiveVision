@@ -27,7 +27,7 @@ export default function SignUpScreen() {
 
   const submit = async () => {
     // The button is disabled until the box is ticked; Enter in the password field comes here too.
-    if (!accepted) return;
+    if (!accepted || busy) return;
     setError(null);
     if (!email.trim() || !password) {
       setError(new AppError('errors.signIn.missingFields'));

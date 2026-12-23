@@ -26,6 +26,7 @@ export default function SignInScreen() {
   const styles = useThemedStyles(makeStyles);
 
   const submit = async () => {
+    if (busy) return;
     setError(null);
     if (!email.trim() || !password) {
       setError(new AppError('errors.signIn.missingFields'));

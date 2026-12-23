@@ -11,8 +11,18 @@ const { readFileSync } = require('fs') as {
 
 it('hints at the minimum length Supabase enforces', () => {
   const config = readFileSync('../supabase/config.toml', 'utf8');
-  const match = /^minimum_password_length\s*=\s*(\d+)/m.exec(config);
-  expect(Number(match?.[1])).toBe(MIN_PASSWORD_LENGTH);
+  let table = '';
+  const auth: Record<string, string> = {};
+  for (const raw of config.split('\n')) {
+    const line = raw.replace(/#.*/, '').trim();
+    const header = /^\[([^\]]+)\]$/.exec(line);
+    if (header) table = header[1].trim();
+    else if (table === 'auth' && line.includes('=')) {
+      const [key, ...value] = line.split('=');
+      auth[key.trim()] = value.join('=').trim();
+    }
+  }
+  expect(Number(auth.minimum_password_length)).toBe(MIN_PASSWORD_LENGTH);
 });
 
 it('stores the consent in the auth metadata at sign-up', async () => {
