@@ -1,7 +1,10 @@
-import type { RealtimePostgresChangesPayload, SupabaseClient } from '@supabase/supabase-js';
+import type {
+  RealtimePostgresChangesPayload,
+  SupabaseClient,
+} from "@supabase/supabase-js";
 
 /** Where a Photo's Enhancement Job is: see CONTEXT.md, "Photo Status". */
-export type PhotoStatus = 'pending' | 'processing' | 'completed' | 'failed';
+export type PhotoStatus = "pending" | "processing" | "completed" | "failed";
 
 /** A `photos` row (supabase/migrations/). */
 export type Photo = {
@@ -12,42 +15,45 @@ export type Photo = {
   status: PhotoStatus;
   /** The gallery thumbnail in the Enhanced bucket; null before thumbnails existed or if it failed. */
   thumbnail_path: string | null;
+  /** The gallery thumbnail of the Original, same bucket; null before it existed or if it failed. */
+  original_thumbnail_path: string | null;
   model_name: string;
   created_at: string;
   /** The EXIF capture date as the camera wrote it, with no time zone; null if the photo had none. */
   captured_at: string | null;
   /** Times the server retried an in-progress photo after a problem; above 0 means "retrying". */
   retry_count: number;
-  failure_reason: 'unreadable_image' | 'internal_error' | null;
+  failure_reason: "unreadable_image" | "internal_error" | null;
 };
 
-export const ORIGINALS_BUCKET = 'images';
-export const ENHANCED_BUCKET = 'processedimages';
+export const ORIGINALS_BUCKET = "images";
+export const ENHANCED_BUCKET = "processedimages";
 export const PAGE_SIZE = 24;
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isInProgress(photo: Photo): boolean {
-  return photo.status === 'pending' || photo.status === 'processing';
+  return photo.status === "pending" || photo.status === "processing";
 }
 
 /** What the gallery tile says about a Photo; `completed` has no badge. */
-export type TileStatus = 'queued' | 'enhancing' | 'retrying' | 'failed' | 'enhanced';
+export type TileStatus =
+  "queued" | "enhancing" | "retrying" | "failed" | "enhanced";
 
 export function tileStatus(photo: Photo): TileStatus {
-  if (photo.status === 'completed') return 'enhanced';
-  if (photo.status === 'failed') return 'failed';
-  if (photo.retry_count > 0) return 'retrying';
-  return photo.status === 'pending' ? 'queued' : 'enhancing';
+  if (photo.status === "completed") return "enhanced";
+  if (photo.status === "failed") return "failed";
+  if (photo.retry_count > 0) return "retrying";
+  return photo.status === "pending" ? "queued" : "enhancing";
 }
 
 /** The i18n key naming each tile status. */
 export const TILE_STATUS_KEY: Record<TileStatus, string> = {
-  queued: 'status.pending',
-  enhancing: 'status.processing',
-  retrying: 'status.retrying',
-  failed: 'status.failed',
-  enhanced: 'status.completed',
+  queued: "status.pending",
+  enhancing: "status.processing",
+  retrying: "status.retrying",
+  failed: "status.failed",
+  enhanced: "status.completed",
 };
 
 /**
@@ -55,10 +61,12 @@ export const TILE_STATUS_KEY: Record<TileStatus, string> = {
  * way the server's `taken_at` does), else its upload time.
  */
 export function takenAt(photo: Photo): number {
-  return photo.captured_at ? Date.parse(`${photo.captured_at}Z`) : Date.parse(photo.created_at);
+  return photo.captured_at
+    ? Date.parse(`${photo.captured_at}Z`)
+    : Date.parse(photo.created_at);
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
+const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKeyOf = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
@@ -67,7 +75,9 @@ export const dayKeyOf = (date: Date) =>
  * camera wrote it, else its upload day in the User's own time zone.
  */
 export function dayKey(photo: Photo): string {
-  return photo.captured_at ? photo.captured_at.slice(0, 10) : dayKeyOf(new Date(photo.created_at));
+  return photo.captured_at
+    ? photo.captured_at.slice(0, 10)
+    : dayKeyOf(new Date(photo.created_at));
 }
 
 /**
@@ -111,11 +121,11 @@ export async function listMyPhotos(
   limit = PAGE_SIZE,
 ): Promise<Photo[]> {
   const { data, error } = await supabase
-    .from('photos')
-    .select('*')
-    .eq('user_id', userId)
-    .order('taken_at', { ascending: false })
-    .order('id', { ascending: false })
+    .from("photos")
+    .select("*")
+    .eq("user_id", userId)
+    .order("taken_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(offset, offset + limit - 1);
   if (error) {
     throw new Error(error.message);
@@ -133,10 +143,10 @@ export async function getMyPhoto(
     return null;
   }
   const { data, error } = await supabase
-    .from('photos')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('id', photoId)
+    .from("photos")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("id", photoId)
     .maybeSingle();
   if (error) {
     throw new Error(error.message);
@@ -174,9 +184,9 @@ async function signPaths(
 
 /**
  * Signed URLs for each Photo's gallery tile, keyed by photo id: its thumbnail when it has one,
- * else the Enhanced Image of a completed photo (enhanced before thumbnails existed). The
- * Original is never signed for a tile, so an in-progress or failed Photo without a thumbnail
- * has no URL.
+ * else the Enhanced Image of a completed photo (enhanced before thumbnails existed), else the
+ * thumbnail of the Original (an in-progress or failed Photo). The full-size Original is never
+ * signed for a tile, so a Photo with none of these has no URL.
  */
 export async function signThumbnails(
   supabase: SupabaseClient,
@@ -185,14 +195,21 @@ export async function signThumbnails(
 ): Promise<Record<string, string>> {
   const pathOf = (p: Photo): string | null => {
     if (ownPath(userId, p.thumbnail_path)) return p.thumbnail_path;
-    if (p.status === 'completed' && ownPath(userId, p.processed_path)) return p.processed_path;
+    if (p.status === "completed" && ownPath(userId, p.processed_path))
+      return p.processed_path;
+    if (ownPath(userId, p.original_thumbnail_path))
+      return p.original_thumbnail_path;
     return null;
   };
   const wanted = photos.flatMap((p) => {
     const path = pathOf(p);
     return path ? [{ id: p.id, path }] : [];
   });
-  const urls = await signPaths(supabase, ENHANCED_BUCKET, wanted.map((w) => w.path));
+  const urls = await signPaths(
+    supabase,
+    ENHANCED_BUCKET,
+    wanted.map((w) => w.path),
+  );
 
   const thumbnails: Record<string, string> = {};
   for (const w of wanted) {
@@ -210,7 +227,8 @@ export async function signPhotoImages(
   userId: string,
   photo: Photo,
 ): Promise<PhotoImages> {
-  const hasEnhanced = photo.status === 'completed' && ownPath(userId, photo.processed_path);
+  const hasEnhanced =
+    photo.status === "completed" && ownPath(userId, photo.processed_path);
   const [original, enhanced] = await Promise.all([
     ownPath(userId, photo.original_path)
       ? signPaths(supabase, ORIGINALS_BUCKET, [photo.original_path])
@@ -221,15 +239,21 @@ export async function signPhotoImages(
   ]);
   return {
     original: original.get(photo.original_path) ?? null,
-    enhanced: hasEnhanced ? (enhanced.get(photo.processed_path as string) ?? null) : null,
+    enhanced: hasEnhanced
+      ? (enhanced.get(photo.processed_path as string) ?? null)
+      : null,
   };
 }
 
 export type PhotoChange = RealtimePostgresChangesPayload<Photo>;
 
 /** Apply one Realtime change to a newest-first list of the User's Photos. */
-export function applyPhotoChange(photos: Photo[], userId: string, change: PhotoChange): Photo[] {
-  if (change.eventType === 'DELETE') {
+export function applyPhotoChange(
+  photos: Photo[],
+  userId: string,
+  change: PhotoChange,
+): Photo[] {
+  if (change.eventType === "DELETE") {
     const id = (change.old as Partial<Photo>).id;
     return photos.filter((p) => p.id !== id);
   }
@@ -239,10 +263,12 @@ export function applyPhotoChange(photos: Photo[], userId: string, change: PhotoC
   }
   const index = photos.findIndex((p) => p.id === row.id);
   if (index === -1) {
-    if (change.eventType !== 'INSERT') return photos;
+    if (change.eventType !== "INSERT") return photos;
     // Newest day first, as the gallery groups; an upload lands in Today.
     const at = photos.findIndex((p) => compareTaken(row, p) < 0);
-    return at === -1 ? [...photos, row] : [...photos.slice(0, at), row, ...photos.slice(at)];
+    return at === -1
+      ? [...photos, row]
+      : [...photos.slice(0, at), row, ...photos.slice(at)];
   }
   const next = photos.slice();
   next[index] = row;
@@ -263,12 +289,17 @@ export function subscribeToMyPhotos(
   const channel = supabase
     .channel(`photos:${userId}:${Math.random().toString(36).slice(2)}`)
     .on<Photo>(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'photos', filter: `user_id=eq.${userId}` },
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "photos",
+        filter: `user_id=eq.${userId}`,
+      },
       onChange,
     )
     .subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
+      if (status === "SUBSCRIBED") {
         onSubscribed?.();
       }
     });
