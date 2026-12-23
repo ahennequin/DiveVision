@@ -23,6 +23,9 @@ const AUTH_CODES = new Set([
   'same_password',
 ]);
 
+/** Supabase's codes for a session the server no longer knows or that must sign in again. */
+const SESSION_CODES = new Set(['session_expired', 'session_not_found', 'reauthentication_needed']);
+
 /**
  * Client-written text for an error, never the server's sentence: an API error is looked up by
  * its `code`, then its status; auth failures by their Supabase code; anything else is generic.
@@ -42,7 +45,13 @@ export function describeError(t: TFunction, error: unknown): string {
 /** A Supabase auth failure, keyed by its error `code`. */
 export class AuthFailure extends AppError {
   constructor(readonly code: string | undefined) {
-    super(code && AUTH_CODES.has(code) ? `errors.auth.${code}` : 'errors.auth.generic');
+    super(
+      code && SESSION_CODES.has(code)
+        ? 'errors.auth.session_expired'
+        : code && AUTH_CODES.has(code)
+          ? `errors.auth.${code}`
+          : 'errors.auth.generic',
+    );
     this.name = 'AuthFailure';
   }
 }

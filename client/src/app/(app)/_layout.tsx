@@ -38,6 +38,7 @@ export default function SignedInLayout() {
       <Stack.Screen name="index" options={{ title: t('gallery.title') }} />
       <Stack.Screen name="photos/[id]" options={{ title: t('photo.title') }} />
       <Stack.Screen name="account" options={{ title: t('account.title') }} />
+      <Stack.Screen name="change-password" options={{ title: t('changePassword.title') }} />
     </Stack>
   );
 }
