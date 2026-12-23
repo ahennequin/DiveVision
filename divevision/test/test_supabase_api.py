@@ -285,6 +285,17 @@ def test_mark_photo_processing(mock_admin_client):
     update.assert_called_once_with({"status": "processing"})
 
 
+def test_record_photo_metadata(mock_admin_client):
+    update = _update_call(mock_admin_client, [{"id": "photo-1"}])
+    metadata = {
+        "captured_at": "2026-12-20T14:05:09",
+        "latitude": 43.3,
+        "longitude": -5.4,
+    }
+    assert supabase_api.record_photo_metadata("photo-1", metadata) is True
+    update.assert_called_once_with(metadata)
+
+
 def test_mark_photo_completed(mock_admin_client):
     update = _update_call(mock_admin_client, [{"id": "photo-1"}])
     assert supabase_api.mark_photo_completed("photo-1", "user-123/a.png") is True

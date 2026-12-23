@@ -28,6 +28,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from divevision.src.app import observability, supabase_api
 from divevision.src.app.enhancement import MODEL_NAME
+from divevision.src.app.photo_metadata import extract_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +346,14 @@ async def upload_photo(
             supabase_api.delete_images, supabase_api.IMAGES_BUCKET, [original_path]
         )
         raise HTTPException(status_code=502, detail="Could not store the photo")
+
+    # Best effort: a photo without a date or position, or whose row cannot be
+    # updated, is still enhanced.
+    metadata = await run_in_threadpool(extract_metadata, contents)
+    if not await run_in_threadpool(
+        supabase_api.record_photo_metadata, photo_id, metadata.as_row()
+    ):
+        logger.warning("Could not record the metadata of photo %s", photo_id)
 
     # The row is visible before the object exists, so the photo or account can
     # be deleted mid-upload: don't leave the Original behind if so.

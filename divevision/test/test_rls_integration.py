@@ -86,6 +86,9 @@ def world():
             "original_path": path,
             "processed_path": path,
             "thumbnail_path": path,
+            "captured_at": "2026-12-20T14:05:09",
+            "latitude": 43.29,
+            "longitude": 5.37,
             "status": "completed",
             "model_name": "U-Shape",
         }
@@ -160,6 +163,45 @@ def test_other_user_cannot_read_photo(world):
     assert (
         b.table("photos").select("*").eq("id", world["photo_id"]).execute().data == []
     )
+
+
+METADATA_COLUMNS = "captured_at, latitude, longitude"
+
+
+def test_owner_can_read_own_capture_metadata(world):
+    [row] = world["a"].table("photos").select(METADATA_COLUMNS).execute().data
+    assert row == {
+        "captured_at": "2026-12-20T14:05:09",
+        "latitude": 43.29,
+        "longitude": 5.37,
+    }
+
+
+def test_other_user_cannot_read_capture_metadata(world):
+    b = world["b"]
+    assert b.table("photos").select(METADATA_COLUMNS).execute().data == []
+    assert (
+        b.table("photos")
+        .select(METADATA_COLUMNS)
+        .eq("id", world["photo_id"])
+        .execute()
+        .data
+        == []
+    )
+    assert b.table("photos").select("id").eq("latitude", 43.29).execute().data == []
+
+
+def test_no_client_can_write_capture_metadata(world):
+    before = _admin_row(world)
+    values = {"captured_at": "2000-01-01T00:00:00", "latitude": 0, "longitude": 0}
+    for client in (world["a"], world["b"]):
+        _write_denied(
+            lambda: client.table("photos")
+            .update(values)
+            .eq("id", world["photo_id"])
+            .execute()
+        )
+    assert _admin_row(world) == before
 
 
 def test_anonymous_cannot_read_photo(world):
