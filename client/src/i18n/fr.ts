@@ -5,6 +5,15 @@ const fr: Translation = {
   common: {
     cancel: 'Annuler',
     appName: 'DiveVision',
+    beta: 'Bêta',
+    back: 'Retour',
+  },
+  footer: {
+    project: 'Un projet d’Alexandre Hennequin',
+  },
+  field: {
+    showPassword: 'Afficher le mot de passe',
+    hidePassword: 'Masquer le mot de passe',
   },
   language: {
     label: 'Langue',

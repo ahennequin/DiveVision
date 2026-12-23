@@ -33,3 +33,14 @@ i18n.options.missingKeyHandler = (_lngs, _ns, key, _fallback, _update, options) 
     throw new Error(`Missing translation key: ${key}`);
   }
 };
+
+// Safe-area insets are zero under Jest (no native module).
+jest.mock('react-native-safe-area-context', () =>
+  require('react-native-safe-area-context/jest/mock').default,
+);
+
+// The fonts load through the native font module; tests render with the system font.
+jest.mock('expo-font', () => ({
+  ...jest.requireActual('expo-font'),
+  useFonts: () => [true, null],
+}));

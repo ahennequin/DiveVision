@@ -3,6 +3,15 @@ const en = {
   common: {
     cancel: 'Cancel',
     appName: 'DiveVision',
+    beta: 'Beta',
+    back: 'Back',
+  },
+  footer: {
+    project: 'A project by Alexandre Hennequin',
+  },
+  field: {
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
   },
   language: {
     label: 'Language',

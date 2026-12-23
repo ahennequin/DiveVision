@@ -1,33 +1,24 @@
+import { CircleCheck, Clock, Sparkles, TriangleAlert, type LucideIcon } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text } from 'react-native';
 
 import type { PhotoStatus } from '@/lib/photos';
 
-const BACKGROUNDS: Record<PhotoStatus, string> = {
-  pending: '#E8EEF3',
-  processing: '#FFF4D6',
-  completed: '#DDF3E4',
-  failed: '#FBE1DF',
+import { Badge, type BadgeTone } from './Badge';
+
+const LOOK: Record<PhotoStatus, { icon: LucideIcon; tone: BadgeTone }> = {
+  pending: { icon: Clock, tone: 'neutral' },
+  processing: { icon: Sparkles, tone: 'neutral' },
+  completed: { icon: CircleCheck, tone: 'neutral' },
+  failed: { icon: TriangleAlert, tone: 'failed' },
 };
 
+/** The Photo Status as a chip (its colours come from the look, not from here). */
 export function StatusBadge({ status }: { status: PhotoStatus }) {
   const { t } = useTranslation();
+  const { icon, tone } = LOOK[status];
   return (
-    <Text style={[styles.badge, { backgroundColor: BACKGROUNDS[status] }]}>
+    <Badge icon={icon} tone={tone}>
       {t(`status.${status}`)}
-    </Text>
+    </Badge>
   );
 }
-
-const styles = StyleSheet.create({
-  badge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#0B1F2E',
-    overflow: 'hidden',
-  },
-});
