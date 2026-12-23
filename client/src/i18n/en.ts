@@ -200,7 +200,6 @@ const en = {
       over_email_send_rate_limit: 'Too many attempts. Please wait a moment and try again.',
       signup_disabled: 'Sign-ups are closed right now.',
       same_password: 'Choose a password different from the current one.',
-      otp_expired: 'This link has expired. Ask for a new one.',
     },
     forgot: {
       missingEmail: 'Enter your email.',

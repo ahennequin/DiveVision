@@ -67,6 +67,10 @@ Optional `EXPO_PUBLIC_SENTRY_DSN` turns on scrubbed error reports to hosted Sent
 `docs/adr/0004-error-reporting.md`); unset, nothing is sent. Users can opt out with "Send anonymous
 error reports" on the Account screen.
 
+Optional `EXPO_PUBLIC_WEB_URL` is the web app's public origin (no trailing slash). Emailed links
+(sign-up confirmation, password reset) always open the web app: the web build uses its own origin,
+native builds this value, or Supabase's site URL when it is unset.
+
 ## Running it
 
 ```sh

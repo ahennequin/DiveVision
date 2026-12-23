@@ -77,6 +77,8 @@ services:
         EXPO_PUBLIC_API_URL: ${CLIENT_API_URL:-http://localhost:8000}
         # Optional: the client's error reports (the same DSN as SENTRY_DSN is fine).
         EXPO_PUBLIC_SENTRY_DSN: ${CLIENT_SENTRY_DSN:-}
+        # Optional: the web app's public origin, where native builds send emailed links.
+        EXPO_PUBLIC_WEB_URL: ${CLIENT_WEB_URL:-}
     ports:
       - "8081:80"
     restart: unless-stopped

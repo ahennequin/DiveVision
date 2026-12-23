@@ -1,15 +1,23 @@
+import { Platform } from 'react-native';
+
 import { AuthFailure } from '@/i18n/errors';
-import { requestPasswordReset, resendConfirmation, updatePassword } from '@/lib/auth';
+import { requestPasswordReset, resendConfirmation, signUp, updatePassword } from '@/lib/auth';
 import { getSupabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({ getSupabase: jest.fn() }));
-jest.mock('expo-linking', () => ({ createURL: (path: string) => `https://app.test${path}` }));
 
 const auth = {
   resend: jest.fn(),
   resetPasswordForEmail: jest.fn(),
+  signUp: jest.fn(),
   updateUser: jest.fn(),
 };
+const consent = { version: 'v1', acceptedAt: '2026-12-23T10:30:00.000Z' };
+const originalOS = Platform.OS;
+
+function onPlatform(os: typeof Platform.OS) {
+  Object.defineProperty(Platform, 'OS', { value: os, configurable: true, writable: true });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -17,15 +25,46 @@ beforeEach(() => {
   for (const fn of Object.values(auth)) fn.mockResolvedValue({ data: {}, error: null });
 });
 
+afterEach(() => {
+  onPlatform(originalOS);
+  delete process.env.EXPO_PUBLIC_WEB_URL;
+  delete (globalThis as { location?: unknown }).location;
+});
+
 it('resends the sign-up confirmation', async () => {
   await resendConfirmation('a@b.test');
   expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'a@b.test' });
 });
 
-it('asks for the reset link to land on /reset-password', async () => {
-  await requestPasswordReset('a@b.test');
-  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('a@b.test', {
-    redirectTo: 'https://app.test/reset-password',
+describe('emailed links open the web app', () => {
+  it('on the web, at the current origin', async () => {
+    onPlatform('web');
+    (globalThis as { location?: unknown }).location = { origin: 'https://web.test' };
+    await requestPasswordReset('a@b.test');
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('a@b.test', {
+      redirectTo: 'https://web.test/reset-password',
+    });
+    await signUp('a@b.test', 'secret1', consent);
+    expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe('https://web.test/');
+  });
+
+  it('on native, at EXPO_PUBLIC_WEB_URL without its trailing slash', async () => {
+    onPlatform('ios');
+    process.env.EXPO_PUBLIC_WEB_URL = 'https://divevision.test/ ';
+    await requestPasswordReset('a@b.test');
+    expect(auth.resetPasswordForEmail.mock.calls[0][1]).toEqual({
+      redirectTo: 'https://divevision.test/reset-password',
+    });
+    await signUp('a@b.test', 'secret1', consent);
+    expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe('https://divevision.test/');
+  });
+
+  it('on native without EXPO_PUBLIC_WEB_URL, leaving Supabase to use its site URL', async () => {
+    onPlatform('android');
+    await requestPasswordReset('a@b.test');
+    expect(auth.resetPasswordForEmail.mock.calls[0][1].redirectTo).toBeUndefined();
+    await signUp('a@b.test', 'secret1', consent);
+    expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBeUndefined();
   });
 });
 

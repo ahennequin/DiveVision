@@ -67,6 +67,14 @@ export const configResult = readConfig({
   EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
 });
 
+/**
+ * Optional `EXPO_PUBLIC_WEB_URL`: the web app's public origin, where native builds send emailed
+ * links. Read by name: Expo inlines `process.env.EXPO_PUBLIC_*` only that way.
+ */
+export function readWebUrl(): string {
+  return (process.env.EXPO_PUBLIC_WEB_URL?.trim() ?? '').replace(/\/+$/, '');
+}
+
 /** The validated configuration; only call once `configResult.error` is null. */
 export function getConfig(): ClientConfig {
   if (configResult.config === null) {

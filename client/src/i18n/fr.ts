@@ -203,7 +203,6 @@ const fr: Translation = {
       over_email_send_rate_limit: 'Trop de tentatives. Patientez un instant puis réessayez.',
       signup_disabled: 'Les inscriptions sont fermées pour le moment.',
       same_password: 'Choisissez un mot de passe différent de l’actuel.',
-      otp_expired: 'Ce lien a expiré. Demandez-en un nouveau.',
     },
     forgot: {
       missingEmail: 'Saisissez votre e-mail.',

@@ -84,12 +84,17 @@ The app's emailed links land on two routes of the web app, both under `PROD_SITE
 | Route | Used by | Behaviour |
 |---|---|---|
 | `/reset-password` | the "Forgot your password?" email (`resetPasswordForEmail`, `redirectTo`) | The link signs the User in; they choose a new password and stay signed in. An expired or already used link shows "This link has expired" with "Send a new one". |
-| `/` (the site URL) | the sign-up confirmation email | Opening the link confirms the address and signs the User in. |
+| `/` (the site URL) | the sign-up confirmation email (`signUp`, `emailRedirectTo`) | Opening the link confirms the address and signs the User in. |
 
 Both must be allowed redirects. The default `PROD_REDIRECT_URLS` (`$PROD_SITE_URL/**`) already
-covers them; if you set it yourself, list `$PROD_SITE_URL/reset-password` explicitly. Locally, `supabase/config.toml` allows the Expo web URL
-`http://localhost:8081/reset-password` in `additional_redirect_urls`. A link that fails Supabase's check falls
-back to the site URL and does not open the reset screen.
+covers them; if you set it yourself, list `$PROD_SITE_URL/reset-password` explicitly. Locally, `supabase/config.toml` allows the Expo web URLs
+`http://localhost:8081/` and `http://localhost:8081/reset-password` in `additional_redirect_urls`. A link that
+fails Supabase's check falls back to the site URL and does not open the reset screen.
+
+Native builds send Users to these same web routes, not back into the app: build them with
+`EXPO_PUBLIC_WEB_URL` set to `PROD_SITE_URL` (see `client/README.md`). Without it the links fall back to
+the site URL, so a reset link opens the gallery instead of the new-password form. Opening the links in
+the native app (deep-link session handling) is a follow-up.
 
 Resends are limited to one per 60 seconds per address (the table above); the client shows the same
 60-second countdown on "Send the email again".

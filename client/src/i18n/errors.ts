@@ -21,7 +21,6 @@ const AUTH_CODES = new Set([
   'over_email_send_rate_limit',
   'signup_disabled',
   'same_password',
-  'otp_expired',
 ]);
 
 /**
