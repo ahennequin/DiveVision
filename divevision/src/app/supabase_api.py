@@ -8,7 +8,11 @@ import storage3
 import supabase
 from dotenv import load_dotenv
 
-from divevision.src.app.enhancement import ENHANCED_EXTENSION
+from divevision.src.app.enhancement import (
+    ENHANCED_CONTENT_TYPE,
+    ENHANCED_EXTENSION,
+    make_thumbnail,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +120,31 @@ def upload_image(
         return False
     else:
         return True
+
+
+def store_thumbnail(photo_id: str, enhanced: bytes, original_path: str) -> str | None:
+    """Store the gallery thumbnail of `enhanced`; return its path, or None.
+
+    Used by the worker for each new photo and by the thumbnail backfill, so both
+    make it the same way. Best effort: the Enhanced Image is the product, so a
+    thumbnail that cannot be made or stored leaves the photo without one (the
+    gallery shows a placeholder) rather than failing it.
+    """
+    thumbnail_path = thumbnail_path_for(original_path)
+    try:
+        if upload_image(
+            make_thumbnail(enhanced),
+            PROCESSED_IMAGES_BUCKET,
+            thumbnail_path,
+            ENHANCED_CONTENT_TYPE,
+            upsert=True,
+        ):
+            return thumbnail_path
+    except Exception:
+        logger.exception("Could not make the thumbnail of photo %s", photo_id)
+        return None
+    logger.warning("Could not store the thumbnail of photo %s", photo_id)
+    return None
 
 
 def download_image(bucket: str, path: str) -> bytes | None:
@@ -278,6 +307,55 @@ def mark_photo_completed(
             "thumbnail_path": thumbnail_path,
         },
     )
+
+
+def find_photos_missing_thumbnail(after_id: str | None, limit: int) -> list[dict]:
+    """Up to `limit` `completed` photos with no thumbnail, in id order after `after_id`.
+
+    Each row has `id`, `original_path` and `processed_path`. Paging by id (not
+    by offset) keeps a page stable while earlier rows gain a thumbnail. Raises
+    `PhotoLookupError` if the query fails, so a caller never mistakes an outage
+    for "nothing left to do".
+    """
+    query = (
+        get_admin_client()
+        .table("photos")
+        .select("id, original_path, processed_path")
+        .eq("status", "completed")
+        .is_("thumbnail_path", "null")
+        .not_.is_("processed_path", "null")
+        .order("id")
+        .limit(limit)
+    )
+    if after_id is not None:
+        query = query.gt("id", after_id)
+    try:
+        return query.execute().data
+    except _POSTGREST_ERRORS as e:
+        raise PhotoLookupError(after_id or "") from e
+
+
+def set_thumbnail_path(photo_id: str, thumbnail_path: str) -> bool:
+    """Record a thumbnail for a `completed` photo that has none; False if not done.
+
+    Never overwrites an existing `thumbnail_path`, so a backfill racing a
+    re-enhancement cannot clobber it.
+    """
+    try:
+        response = (
+            get_admin_client()
+            .table("photos")
+            .update({"thumbnail_path": thumbnail_path})
+            .eq("id", photo_id)
+            .eq("status", "completed")
+            .is_("thumbnail_path", "null")
+            .execute()
+        )
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return False
+    else:
+        return bool(response.data)
 
 
 def mark_photo_failed(photo_id: str) -> bool:

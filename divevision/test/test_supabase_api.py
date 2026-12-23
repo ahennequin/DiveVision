@@ -629,3 +629,55 @@ def test_ping_checks_auth_health(monkeypatch, status):
             asyncio.run(supabase_api.ping())
     assert str(requests[0].url) == "http://supabase.test/auth/v1/health"
     assert requests[0].headers["apikey"] == "anon-key"
+
+
+# -- thumbnail backfill queries ----------------------------------------------------
+
+
+def test_find_photos_missing_thumbnail_asks_for_completed_photos_without_one(
+    mock_admin_client,
+):
+    query = mock_admin_client.table.return_value.select.return_value
+    query = query.eq.return_value.is_.return_value.not_.is_.return_value
+    query.order.return_value.limit.return_value.gt.return_value.execute.return_value = (
+        SimpleNamespace(data=[{"id": "b"}])
+    )
+
+    assert supabase_api.find_photos_missing_thumbnail("a", 10) == [{"id": "b"}]
+    mock_admin_client.table.assert_called_with("photos")
+    mock_admin_client.table.return_value.select.return_value.eq.assert_called_with(
+        "status", "completed"
+    )
+    query.order.return_value.limit.assert_called_with(10)
+    query.order.return_value.limit.return_value.gt.assert_called_with("id", "a")
+
+
+def test_find_photos_missing_thumbnail_raises_when_the_query_fails(mock_admin_client):
+    query = mock_admin_client.table.return_value.select.return_value
+    query = query.eq.return_value.is_.return_value.not_.is_.return_value
+    query.order.return_value.limit.return_value.execute.side_effect = _postgrest_error()
+
+    with pytest.raises(supabase_api.PhotoLookupError):
+        supabase_api.find_photos_missing_thumbnail(None, 10)
+
+
+def test_set_thumbnail_path_only_fills_an_empty_one(mock_admin_client):
+    update = mock_admin_client.table.return_value.update
+    chain = update.return_value.eq.return_value.eq.return_value.is_.return_value
+    chain.execute.return_value = SimpleNamespace(data=[{"id": "photo-1"}])
+
+    assert supabase_api.set_thumbnail_path("photo-1", "user-123/a_thumb.jpg") is True
+    update.assert_called_once_with({"thumbnail_path": "user-123/a_thumb.jpg"})
+    chain.execute.assert_called_once()
+
+
+def test_set_thumbnail_path_is_false_when_nothing_matched_or_it_errors(
+    mock_admin_client,
+):
+    chain = mock_admin_client.table.return_value.update.return_value
+    chain = chain.eq.return_value.eq.return_value.is_.return_value
+    chain.execute.return_value = SimpleNamespace(data=[])
+    assert supabase_api.set_thumbnail_path("photo-1", "p") is False
+
+    chain.execute.side_effect = _postgrest_error()
+    assert supabase_api.set_thumbnail_path("photo-1", "p") is False

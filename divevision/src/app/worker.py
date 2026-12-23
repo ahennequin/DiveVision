@@ -30,7 +30,6 @@ from divevision.src.app.enhancement import (
     ENHANCED_CONTENT_TYPE,
     enhance_image,
     load_model,
-    make_thumbnail,
 )
 from divevision.src.app.job_keys import requeue_count_key
 
@@ -81,30 +80,6 @@ def _retry_or_fail(photo_id: str, job_try: int) -> str:
     return "failed"
 
 
-def _store_thumbnail(photo_id: str, enhanced: bytes, original_path: str) -> str | None:
-    """Store the gallery thumbnail of `enhanced`; return its path, or None.
-
-    Best effort: the Enhanced Image is the product, so a thumbnail that cannot
-    be made or stored leaves the photo `completed` without one (the gallery
-    shows a placeholder) rather than failing it.
-    """
-    thumbnail_path = supabase_api.thumbnail_path_for(original_path)
-    try:
-        if supabase_api.upload_image(
-            make_thumbnail(enhanced),
-            supabase_api.PROCESSED_IMAGES_BUCKET,
-            thumbnail_path,
-            ENHANCED_CONTENT_TYPE,
-            upsert=True,
-        ):
-            return thumbnail_path
-    except Exception:
-        logger.exception("Could not make the thumbnail of photo %s", photo_id)
-        return None
-    logger.warning("Could not store the thumbnail of photo %s", photo_id)
-    return None
-
-
 def process_photo(model, photo_id: str, job_try: int = 1) -> str:
     """Enhance one photo and record the outcome on its `photos` row.
 
@@ -146,7 +121,9 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
             upsert=True,  # a retried job overwrites its own earlier output
         ):
             raise RuntimeError("could not store the enhanced photo")
-        thumbnail_path = _store_thumbnail(photo_id, enhanced, photo["original_path"])
+        thumbnail_path = supabase_api.store_thumbnail(
+            photo_id, enhanced, photo["original_path"]
+        )
     except Exception:
         logger.exception("Enhancement failed for photo %s", photo_id)
         if supabase_api.mark_photo_failed(photo_id):
