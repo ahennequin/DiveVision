@@ -44,8 +44,11 @@ through the API (the #4 redesign chose "stay synchronous, no job queue"). For th
   no INSERT/UPDATE/DELETE. All writes use the service-role key inside backend containers — the
   worker needs it anyway because jobs outlive user tokens.
 
-Policies are additive on purpose: public sharing later is a new column plus an extra SELECT
-policy on `photos`/`processedimages`, never on `images` (Originals may carry GPS/EXIF data).
+Policies are additive on purpose: public sharing later is an extra SELECT policy on
+`processedimages`, never on `images` (Originals may carry GPS/EXIF data). It must not be a row
+policy on `photos` either, since RLS filters rows, not columns, and that would expose each shared
+photo's capture date and GPS position; whoever designs sharing picks a column-restricted path
+(for example a view or a separate table) at that time.
 
 The capture date and GPS position read from an Original's EXIF at upload live on the `photos` row
 (`captured_at`, `latitude`, `longitude`), under the same owner-only SELECT and no client writes;

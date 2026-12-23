@@ -74,7 +74,9 @@ refresh-token header or API sign-in. Rationale: `docs/adr/0002-async-enhancement
 Every per-user table/bucket is RLS-scoped to `auth.uid()` - never add a blanket
 `USING(true)`/`WITH CHECK(true)` policy alongside a scoped one; Postgres ORs permissive
 policies together, so the blanket one silently wins and defeats the scoping. Future public
-sharing must stay additive and never cover the `images` bucket (Originals may carry GPS/EXIF).
+sharing must stay additive, never cover the `images` bucket (Originals may carry GPS/EXIF), and
+never be a row policy on `photos` (it would expose `captured_at`/`latitude`/`longitude`; use a
+column-restricted path such as a view or separate table).
 
 `main.py` must not import `divevision.src.models` (it pulls in torch and the vendored model
 code); only the worker loads it, via `enhancement.load_model()`. `POST /photos/` inserts a
