@@ -679,9 +679,7 @@ def test_upload_stores_capture_date_without_position(signed_in, queue, storage):
     }
 
 
-def test_upload_ignores_digitized_date_without_original_date(
-    signed_in, queue, storage
-):
+def test_upload_ignores_digitized_date_without_original_date(signed_in, queue, storage):
     exif_ifd = {0x9004: "2026:12:21 09:00:00"}
     assert _upload(_exif_jpeg({}, exif_ifd=exif_ifd), "a.jpg", "image/jpeg").is_success
     assert _stored_metadata(storage)["captured_at"] is None
