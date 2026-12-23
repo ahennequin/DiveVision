@@ -1,6 +1,7 @@
 import asyncio
 import io
 import threading
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -226,6 +227,51 @@ def test_upload_removes_original_when_photo_is_deleted_mid_upload(
 
 def test_quota_defaults():
     assert (main.MAX_PHOTOS_PER_USER, main.MAX_UPLOADS_PER_DAY) == (200, 30)
+
+
+def test_quota_reports_usage_limits_and_reset(signed_in, monkeypatch):
+    monkeypatch.setattr(main, "MAX_PHOTOS_PER_USER", 7)
+    monkeypatch.setattr(main, "MAX_UPLOADS_PER_DAY", 3)
+    seen = []
+    monkeypatch.setattr(
+        supabase_api,
+        "get_quota_usage",
+        lambda user_id: seen.append(user_id) or {"photos": 2, "uploads_today": 3},
+    )
+
+    response = client.get("/quota/", headers={"Authorization": "Bearer access"})
+
+    assert response.status_code == 200
+    body = response.json()
+    resets_at = datetime.fromisoformat(body.pop("resets_at"))
+    assert body == {
+        "photos_stored": 2,
+        "photos_limit": 7,
+        "uploads_today": 3,
+        "uploads_limit": 3,
+    }
+    now = datetime.now(timezone.utc)
+    assert resets_at.utcoffset() == timedelta(0)
+    assert (resets_at.hour, resets_at.minute, resets_at.second) == (0, 0, 0)
+    assert now < resets_at <= now + timedelta(days=1)
+    assert seen == [USER_ID]
+
+
+def test_quota_requires_a_token(signed_in, monkeypatch):
+    monkeypatch.setattr(
+        supabase_api, "get_quota_usage", lambda user_id: pytest.fail("no token")
+    )
+    assert client.get("/quota/").status_code == 401
+    assert (
+        client.get("/quota/", headers={"Authorization": "Bearer nope"}).status_code
+        == 401
+    )
+
+
+def test_quota_is_502_when_usage_cannot_be_read(signed_in, monkeypatch):
+    monkeypatch.setattr(supabase_api, "get_quota_usage", lambda user_id: None)
+    response = client.get("/quota/", headers={"Authorization": "Bearer access"})
+    assert response.status_code == 502
 
 
 @pytest.mark.parametrize(

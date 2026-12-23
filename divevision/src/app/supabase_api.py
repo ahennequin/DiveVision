@@ -222,6 +222,25 @@ def reserve_photo(
     return response.data
 
 
+def get_quota_usage(user_id: str) -> dict | None:
+    """The caller's `photos` stored and `uploads_today`, or None if the call failed.
+
+    Read by the same database function `reserve_photo` enforces the limits
+    with, so what is reported is what the next upload is checked against.
+    """
+    try:
+        response = (
+            get_admin_client().rpc("quota_usage", {"p_user_id": user_id}).execute()
+        )
+    except _POSTGREST_ERRORS as e:
+        logger.error(e)
+        return None
+    data = response.data
+    if isinstance(data, list):
+        data = data[0] if data else None
+    return data
+
+
 def release_photo(photo_id: str) -> bool:
     """Drop a reserved row and give its daily upload back."""
     try:

@@ -20,4 +20,6 @@ rejected because Redis is not persisted and cannot be updated atomically with th
 - A Photo whose enhancement fails still counts as an upload. Retrying it
   (`POST /photos/{id}/retry/`) does not count again, so a Photo that always fails can be retried
   without limit, one Enhancement Job at a time.
+- `GET /quota/` reads the two counts through `quota_usage`, the database function
+  `reserve_photo` itself uses, so the route and the enforcement cannot disagree.
 - Deleting the account resets both counts.
