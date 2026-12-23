@@ -27,8 +27,9 @@ export function swipeDirection(dx: number, dy: number): 'previous' | 'next' | nu
 export function usePhotoNavigation(photos: Photo[], photoId: string): Navigation {
   const router = useRouter();
   const neighbours = useMemo(() => neighboursOf(photos, photoId), [photos, photoId]);
-  // Replace, not push: Back still returns to the gallery however many Photos were stepped through.
-  const go = useCallback((id: string | null) => id && router.replace(`/photos/${id}`), [router]);
+  // The same screen with a new id, not a new route: Back still returns to the gallery however many
+  // Photos were stepped through, and the screen keeps the gallery it has already loaded.
+  const go = useCallback((id: string | null) => id && router.setParams({ id }), [router]);
   const previous = useCallback(() => void go(neighbours?.previousId ?? null), [go, neighbours]);
   const next = useCallback(() => void go(neighbours?.nextId ?? null), [go, neighbours]);
 

@@ -50,25 +50,28 @@ export default function PhotoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const userId = useUserId();
   const { breakpoint } = useLayout();
-  const { photos, hasMore, loading, loadMore } = useMyPhotos(userId);
+  const { photos, hasMore, loading, error, loadMore } = useMyPhotos(userId);
   const { neighbours, previous, next } = usePhotoNavigation(photos, id);
-  // The position needs the whole gallery ("3 / 12"), so keep paging until it is all here.
+  // The position needs the whole gallery ("3 / 12"), so keep paging until it is all here (or a
+  // page fails: no retrying in a loop).
   useEffect(() => {
-    if (hasMore && !loading) loadMore();
-  }, [hasMore, loading, loadMore]);
+    if (hasMore && !loading && !error) loadMore();
+  }, [hasMore, loading, error, loadMore]);
 
   // A drag that starts anywhere but on the comparison: that claims the touch itself and keeps it,
-  // so a swipe on it moves the divider and never reaches here.
+  // so a swipe on it moves the divider and never reaches here. The start is taken in the capture
+  // phase of every press, touch or mouse, without claiming it.
   const touchStart = useRef({ x: 0, y: 0 });
   const swipes = breakpoint === "compact";
   const swipe = !swipes
     ? {}
     : {
-        onTouchStart: (e: GestureResponderEvent) => {
+        onStartShouldSetResponderCapture: (e: GestureResponderEvent) => {
           touchStart.current = {
             x: e.nativeEvent.pageX,
             y: e.nativeEvent.pageY,
           };
+          return false;
         },
         onMoveShouldSetResponder: (e: GestureResponderEvent) => {
           const dx = e.nativeEvent.pageX - touchStart.current.x;
@@ -130,7 +133,8 @@ function PhotoView({
     if (showsComparison) revealed.add(id);
   }, [showsComparison, id]);
 
-  // The arrows belong to the top bar; a Photo that is gone has none.
+  // The arrows belong to the top bar; a Photo that is gone has none. Top-bar options outlive the
+  // element that set them, so "none" has to be set explicitly.
   const topBar = useMemo(
     () =>
       neighbours && !notFound
@@ -143,7 +147,7 @@ function PhotoView({
               />
             ),
           }
-        : {},
+        : { headerRight: undefined },
     [neighbours, notFound, previous, next],
   );
 
@@ -174,6 +178,7 @@ function PhotoView({
   if (notFound || photo === null) {
     return (
       <Centered>
+        <Stack.Screen options={topBar} />
         <ErrorMessage error={error} />
         {error ? null : (
           <>

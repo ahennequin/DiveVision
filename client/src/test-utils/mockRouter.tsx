@@ -1,12 +1,15 @@
 /** A stand-in for `expo-router` in screen tests: `jest.mock('expo-router', () => mockExpoRouter)`. */
-import type { ReactNode } from "react";
-import { Text } from "react-native";
+import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { Text } from 'react-native';
+
+type ScreenOptions = { headerRight?: () => ReactNode } & Record<string, unknown>;
 
 export const mockRouter = {
   push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
   canGoBack: jest.fn(() => true),
+  setParams: jest.fn(),
 };
 
 export const mockSearchParams: Record<string, string> = {};
@@ -14,8 +17,42 @@ export const mockSearchParams: Record<string, string> = {};
 /** Whether the screen under test is the one shown; set `focused` to false to hide it. */
 export const mockFocus = { focused: true };
 
+/**
+ * The top bar's options, applied the way expo-router's `Stack.Screen` applies them: merged into
+ * what earlier screens set, empty options ignored, nothing cleared when the element goes away.
+ */
+let topBarOptions: ScreenOptions = {};
+const topBarListeners = new Set<() => void>();
+export const mockTopBar = {
+  reset: () => {
+    topBarOptions = {};
+  },
+};
+
+/** Renders what the screen put in the top bar, so tests can see and press it. */
+export function MockTopBar() {
+  const options = useSyncExternalStore(
+    (listener) => {
+      topBarListeners.add(listener);
+      return () => topBarListeners.delete(listener);
+    },
+    () => topBarOptions,
+  );
+  return <>{options.headerRight?.()}</>;
+}
+
+function MockScreen({ options }: { options?: ScreenOptions }) {
+  useLayoutEffect(() => {
+    if (options && Object.keys(options).length) {
+      topBarOptions = { ...topBarOptions, ...options };
+      topBarListeners.forEach((listener) => listener());
+    }
+  }, [options]);
+  return null;
+}
+
 /** The stand-in for `Stack.Screen`; its last call holds the options the screen last set. */
-export const mockStackScreen = jest.fn((_props: { options?: Record<string, unknown> }) => null);
+export const mockStackScreen = jest.fn(MockScreen);
 
 /** Whether the last `Stack.Screen` rendered left the stack header shown (the default). */
 export const mockHeaderShown = () =>
@@ -28,11 +65,5 @@ export const mockExpoRouter = {
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockSearchParams,
   useIsFocused: () => mockFocus.focused,
-  // Renders what the screen puts in the top bar, so tests can see and press it.
-  Stack: {
-    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => (
-      <>{options?.headerRight?.()}</>
-    ),
-  },
   Link: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
 };

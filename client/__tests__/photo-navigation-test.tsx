@@ -9,7 +9,7 @@ import { usePhoto } from '@/lib/usePhoto';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import type { Photo } from '@/lib/photos';
 import { makePhoto } from '@/test-utils/fakeSupabase';
-import { mockRouter, mockSearchParams } from '@/test-utils/mockRouter';
+import { MockTopBar, mockRouter, mockSearchParams, mockTopBar } from '@/test-utils/mockRouter';
 
 jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
 jest.mock('@/lib/api', () => ({ getApi: () => ({ deletePhoto: jest.fn() }) }));
@@ -46,12 +46,20 @@ const open = (n: number) => {
     error: null,
   });
 };
+// The screen with the top bar it sets, as the real Stack shows it.
+const Screen = () => (
+  <>
+    <MockTopBar />
+    <PhotoScreen />
+  </>
+);
 const dimensions = jest.spyOn(Dimensions, 'get');
 const setWidth = (width: number) =>
   dimensions.mockReturnValue({ width, height: 800, scale: 1, fontScale: 1 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTopBar.reset();
   showGallery(gallery);
   setWidth(390);
 });
@@ -82,27 +90,27 @@ describe('gallery order', () => {
 describe('arrows in the top bar', () => {
   it('show the position and move to the previous and next Photo', async () => {
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.getByText('2 / 3')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Next photo' }));
-    expect(mockRouter.replace).toHaveBeenCalledWith(`/photos/${idOf(3)}`);
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ id: idOf(3) });
     await fireEvent.press(screen.getByRole('button', { name: 'Previous photo' }));
-    expect(mockRouter.replace).toHaveBeenLastCalledWith(`/photos/${idOf(1)}`);
+    expect(mockRouter.setParams).toHaveBeenLastCalledWith({ id: idOf(1) });
   });
 
   it('disable the previous arrow on the first Photo', async () => {
     open(1);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.getByText('1 / 3')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Previous photo' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next photo' })).toBeEnabled();
     await fireEvent.press(screen.getByRole('button', { name: 'Previous photo' }));
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
   });
 
   it('disable the next arrow on the last Photo', async () => {
     open(3);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.getByText('3 / 3')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Next photo' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Previous photo' })).toBeEnabled();
@@ -111,7 +119,7 @@ describe('arrows in the top bar', () => {
   it('are in French too', async () => {
     await act(() => setLanguage('fr'));
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.getByRole('button', { name: 'Photo suivante' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Photo 2 sur 3')).toBeOnTheScreen();
     await act(() => setLanguage('en'));
@@ -120,14 +128,35 @@ describe('arrows in the top bar', () => {
   it('keep loading the gallery until the position is complete', async () => {
     showGallery(gallery, { hasMore: true });
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(loadMore).toHaveBeenCalled();
+  });
+
+  it('stop loading the gallery once a page fails, instead of retrying in a loop', async () => {
+    showGallery(gallery, { hasMore: true, error: new Error('offline') });
+    open(2);
+    const view = await render(<Screen />);
+    await act(async () => view.rerender(<Screen />));
+    expect(loadMore).not.toHaveBeenCalled();
+  });
+
+  it('step to another Photo on the same screen, keeping the loaded gallery', async () => {
+    open(2);
+    const view = await render(<Screen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Next photo' }));
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ id: idOf(3) });
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    open(3);
+    await act(async () => view.rerender(<Screen />));
+    expect(screen.getByText('3 / 3')).toBeOnTheScreen();
+    expect(jest.mocked(usePhoto)).toHaveBeenLastCalledWith(expect.anything(), idOf(3));
   });
 
   it('are absent for a Photo that is not in the gallery', async () => {
     showGallery([]);
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.queryByRole('button', { name: 'Next photo' })).toBeNull();
   });
 });
@@ -135,7 +164,7 @@ describe('arrows in the top bar', () => {
 describe('a Photo deleted while open', () => {
   it('leaves the not-found screen without arrows', async () => {
     open(2);
-    const view = await render(<PhotoScreen />);
+    const view = await render(<Screen />);
     expect(screen.getByRole('button', { name: 'Next photo' })).toBeOnTheScreen();
     jest.mocked(usePhoto).mockReturnValue({
       photo: null,
@@ -145,7 +174,7 @@ describe('a Photo deleted while open', () => {
       error: null,
     });
     showGallery([gallery[0], gallery[2]]);
-    await act(async () => view.rerender(<PhotoScreen />));
+    await act(async () => view.rerender(<Screen />));
     expect(screen.getByText('This photo does not exist')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Next photo' })).toBeNull();
     expect(screen.queryByText(/ \/ /)).toBeNull();
@@ -153,9 +182,9 @@ describe('a Photo deleted while open', () => {
 
   it('closes the gap when a neighbour is deleted', async () => {
     open(2);
-    const view = await render(<PhotoScreen />);
+    const view = await render(<Screen />);
     showGallery([gallery[0], gallery[1]]);
-    await act(async () => view.rerender(<PhotoScreen />));
+    await act(async () => view.rerender(<Screen />));
     expect(screen.getByText('2 / 2')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Next photo' })).toBeDisabled();
   });
@@ -164,7 +193,10 @@ describe('a Photo deleted while open', () => {
 describe('swipe on phones', () => {
   const swipe = async (from: number, to: number, target = 'photo-swipe') => {
     const area = screen.getByTestId(target);
-    await fireEvent(area, 'touchStart', { nativeEvent: { pageX: from, pageY: 300 } });
+    // Every press, touch or mouse, passes the capture phase first; the screen notes it, never claims it.
+    expect(
+      area.props.onStartShouldSetResponderCapture({ nativeEvent: { pageX: from, pageY: 300 } }),
+    ).toBe(false);
     expect(area.props.onMoveShouldSetResponder({ nativeEvent: { pageX: to, pageY: 300 } })).toBe(
       Math.abs(to - from) > 16,
     );
@@ -173,19 +205,29 @@ describe('swipe on phones', () => {
 
   it('moves to the next Photo on a swipe left and the previous on a swipe right', async () => {
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     await swipe(300, 100);
-    expect(mockRouter.replace).toHaveBeenLastCalledWith(`/photos/${idOf(3)}`);
+    expect(mockRouter.setParams).toHaveBeenLastCalledWith({ id: idOf(3) });
     await swipe(100, 300);
-    expect(mockRouter.replace).toHaveBeenLastCalledWith(`/photos/${idOf(1)}`);
+    expect(mockRouter.setParams).toHaveBeenLastCalledWith({ id: idOf(1) });
+  });
+
+  it('measures a drag from where this press started, not an earlier one', async () => {
+    open(2);
+    await render(<Screen />);
+    await swipe(0, 0);
+    mockRouter.setParams.mockClear();
+    // A new press at x=300 (a mouse in a narrow browser window) that only jitters is no swipe.
+    await swipe(300, 305);
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
   });
 
   it('does nothing past the ends, or for a short swipe', async () => {
     open(1);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     await swipe(100, 300);
     await swipe(100, 130);
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
   });
 
   it('is not claimed by the comparison: a drag on it moves the divider, not the Photo', async () => {
@@ -197,7 +239,7 @@ describe('swipe on phones', () => {
       error: null,
     });
     mockSearchParams.id = idOf(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     const comparison = screen.getByTestId('before-after');
     // The comparison takes every touch and refuses to give it up, so the screen never becomes
     // the responder (nor gets a release) however far the finger travels.
@@ -209,13 +251,13 @@ describe('swipe on phones', () => {
     expect(screen.getByTestId('before-clip').props.style).toEqual(
       expect.arrayContaining([expect.objectContaining({ width: 40 })]),
     );
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
   });
 
   it('is off on wide screens, which have arrows and keys', async () => {
     setWidth(1200);
     open(2);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     expect(screen.getByTestId('photo-swipe').props.onResponderRelease).toBeUndefined();
   });
 });
@@ -244,24 +286,24 @@ describe('arrow keys on the web', () => {
 
   it('move to the previous and next Photo, and stop when the screen closes', async () => {
     open(2);
-    const view = await render(<PhotoScreen />);
+    const view = await render(<Screen />);
     await press('ArrowRight');
-    expect(mockRouter.replace).toHaveBeenLastCalledWith(`/photos/${idOf(3)}`);
+    expect(mockRouter.setParams).toHaveBeenLastCalledWith({ id: idOf(3) });
     await press('ArrowLeft');
-    expect(mockRouter.replace).toHaveBeenLastCalledWith(`/photos/${idOf(1)}`);
-    mockRouter.replace.mockClear();
+    expect(mockRouter.setParams).toHaveBeenLastCalledWith({ id: idOf(1) });
+    mockRouter.setParams.mockClear();
     await press('ArrowRight', { shiftKey: true });
     await press('ArrowRight', { target: { tagName: 'INPUT' } as HTMLElement });
     await press('a');
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
     await view.unmount();
     expect(handlers).toHaveLength(0);
   });
 
   it('do nothing at the ends', async () => {
     open(3);
-    await render(<PhotoScreen />);
+    await render(<Screen />);
     await press('ArrowRight');
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
   });
 });
