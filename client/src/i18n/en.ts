@@ -71,7 +71,6 @@ const en = {
       download_one: 'Download {{count}} photo (.zip)',
       download_other: 'Download {{count}} photos (.zip)',
       downloadNone: 'Download photos (.zip)',
-      downloading: 'Preparing your zip…',
       partial_one: '{{count}} photo could not be fetched and is not in the zip.',
       partial_other: '{{count}} photos could not be fetched and are not in the zip.',
     },

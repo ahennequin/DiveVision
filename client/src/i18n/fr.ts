@@ -73,7 +73,6 @@ const fr: Translation = {
       download_one: 'Télécharger {{count}} photo (.zip)',
       download_other: 'Télécharger {{count}} photos (.zip)',
       downloadNone: 'Télécharger les photos (.zip)',
-      downloading: 'Préparation de votre zip…',
       partial_one: '{{count}} photo n’a pas pu être récupérée et ne figure pas dans le zip.',
       partial_other: '{{count}} photos n’ont pas pu être récupérées et ne figurent pas dans le zip.',
     },

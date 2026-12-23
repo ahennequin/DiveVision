@@ -5,7 +5,7 @@ import { AppError } from '@/i18n/errors';
 import type { Photo } from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { USER_ID, fakeSupabase, makePhoto } from '@/test-utils/fakeSupabase';
-import { mockRouter } from '@/test-utils/mockRouter';
+import { mockHeaderShown, mockRouter } from '@/test-utils/mockRouter';
 
 const mockSaver = {
   canDownload: true,
@@ -140,6 +140,15 @@ describe('select mode', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
     expect(screen.getByText('0 photos selected')).toBeOnTheScreen();
   });
+
+  it('replaces the app bar while selecting and brings it back on Cancel', async () => {
+    await render(<GalleryScreen />);
+    expect(mockHeaderShown()).toBe(true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+    expect(mockHeaderShown()).toBe(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockHeaderShown()).toBe(true);
+  });
 });
 
 describe('Download', () => {
@@ -196,5 +205,16 @@ describe('Download', () => {
     ).toBeOnTheScreen();
     expect(screen.getByTestId('selection-bar')).toBeOnTheScreen();
     expect(screen.getByText('1 photo selected')).toBeOnTheScreen();
+  });
+
+  it('drops the error when select mode is cancelled', async () => {
+    mockSaver.downloadZip.mockRejectedValue(new AppError('errors.image.fetchFailed'));
+    await render(<GalleryScreen />);
+    await startAndTick(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Download 1 photo (.zip)' }));
+    const message = 'Could not get the image. Check your connection and try again.';
+    expect(await screen.findByText(message)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(message)).toBeNull();
   });
 });

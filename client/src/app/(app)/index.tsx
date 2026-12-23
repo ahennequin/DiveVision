@@ -130,6 +130,7 @@ export default function GalleryScreen() {
   };
   const stopSelecting = () => {
     setSelecting(false);
+    setZipError(null);
     setSelected(new Set());
   };
   const toggle = useCallback((id: string) => {
@@ -352,18 +353,16 @@ export default function GalleryScreen() {
 
   return (
     <View style={styles.screen}>
+      <Stack.Screen options={{ headerShown: !selecting }} />
       {selecting ? (
-        <>
-          <Stack.Screen options={{ headerShown: false }} />
-          <View style={{ width: contentWidth }}>
-            <SelectionBar
-              title={t('gallery.select.count', { count: selectedPhotos.length })}
-              cancelLabel={t('gallery.select.cancel')}
-              onCancel={stopSelecting}
-              trailing={docked ? undefined : downloadButton}
-            />
-          </View>
-        </>
+        <View style={{ width: contentWidth }}>
+          <SelectionBar
+            title={t('gallery.select.count', { count: selectedPhotos.length })}
+            cancelLabel={t('gallery.select.cancel')}
+            onCancel={stopSelecting}
+            trailing={docked ? undefined : downloadButton}
+          />
+        </View>
       ) : null}
       {docked || empty || selecting ? null : (
         <View style={[styles.toolbar, { width: contentWidth, paddingHorizontal: margin }]}>
