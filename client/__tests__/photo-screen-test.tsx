@@ -1,6 +1,7 @@
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { ApiError } from '@/api/client';
+import { ApiError, createApiClient } from '@/api/client';
 import { AppError } from '@/i18n/errors';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
@@ -73,10 +74,73 @@ it('shows the Original while the enhancement is queued', async () => {
   expect(screen.queryByTestId('before-after')).toBeNull();
 });
 
-it('explains a failed enhancement', async () => {
-  show({ photo: { ...photo, status: 'failed' } });
-  await render(<PhotoScreen />);
-  expect(screen.getByText(/Enhancement failed/)).toBeOnTheScreen();
+const flat = (style: unknown) => StyleSheet.flatten(style as never) as Record<string, unknown>;
+
+describe('a failed photo', () => {
+  it.each([
+    ['unreadable_image', 'This file could not be read as an image. It may be damaged.'],
+    [
+      'internal_error',
+      'Something went wrong while enhancing this photo. Your original is safe.',
+    ],
+    [null, 'Something went wrong while enhancing this photo. Your original is safe.'],
+  ] as const)('says why it failed (%s)', async (failure_reason, sentence) => {
+    show({ photo: { ...photo, status: 'failed', failure_reason } });
+    await render(<PhotoScreen />);
+    expect(screen.getByText('Enhancement failed')).toBeOnTheScreen();
+    expect(screen.getByText(sentence)).toBeOnTheScreen();
+  });
+
+  it('shows the Original in greyscale, with Download the original and Delete but no retry', async () => {
+    show({ photo: { ...photo, status: 'failed', failure_reason: 'unreadable_image' } });
+    await render(<PhotoScreen />);
+    const filter = flat(screen.getByTestId('original-image').props.style).filter;
+    expect(filter).toBe('grayscale(1) brightness(0.55)');
+    expect(screen.getByRole('button', { name: 'Download the original' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete photo' })).toBeOnTheScreen();
+    expect(screen.queryByText(/retry|try again|upload it again/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it('confirms deletion in place', async () => {
+    show({ photo: { ...photo, status: 'failed', failure_reason: 'internal_error' } });
+    mockApi.deletePhoto.mockResolvedValueOnce(undefined);
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete photo' }));
+    expect(screen.getByText(/This cannot be undone/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+    expect(mockApi.deletePhoto).toHaveBeenCalledWith(photo.id);
+  });
+});
+
+describe('retrying and enhancing', () => {
+  it('says a problem occurred and is being retried automatically', async () => {
+    show({ photo: { ...photo, status: 'processing', retry_count: 1 } });
+    await render(<PhotoScreen />);
+    expect(screen.getByText('There was a problem, trying again automatically')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
+  it('shows no retry notice for a first attempt', async () => {
+    show({ photo: { ...photo, status: 'processing' } });
+    await render(<PhotoScreen />);
+    expect(screen.queryByText(/trying again/)).toBeNull();
+  });
+
+  it('dims the Original and sweeps it while enhancing', async () => {
+    show({ photo: { ...photo, status: 'processing' } });
+    await render(<PhotoScreen />);
+    expect(screen.getByText('Bringing the colours back…')).toBeOnTheScreen();
+    expect(screen.getByTestId('enhancing-sweep')).toBeOnTheScreen();
+    const filter = flat(screen.getByTestId('original-image').props.style).filter;
+    expect(filter).toBe('brightness(0.5) saturate(0.75)');
+  });
+});
+
+it('has no call to a retry route in the API client', () => {
+  const api = createApiClient({ baseUrl: 'https://api.test', getAccessToken: async () => null });
+  expect(Object.keys(api).filter((name) => /retry/i.test(name))).toEqual([]);
+  expect(Object.keys(mockApi).filter((name) => /retry/i.test(name))).toEqual([]);
 });
 
 const completed = () =>

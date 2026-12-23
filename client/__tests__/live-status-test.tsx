@@ -1,13 +1,26 @@
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react-native';
+
+import PhotoScreen from '@/app/(app)/photos/[id]';
 
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { PAGE_SIZE } from '@/lib/photos';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { usePhoto } from '@/lib/usePhoto';
 import { OTHER_USER_ID, USER_ID, fakeSupabase, makePhoto } from '@/test-utils/fakeSupabase';
+import { mockSearchParams } from '@/test-utils/mockRouter';
 
 let mockSupabase = fakeSupabase();
 jest.mock('@/lib/supabase', () => ({ getSupabase: () => mockSupabase.client }));
+jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
+jest.mock('@/lib/auth', () => ({ useUserId: () => require('@/test-utils/fakeSupabase').USER_ID }));
+jest.mock('@/lib/imageSaver', () => ({
+  imageSaver: {
+    canDownload: true,
+    canShare: false,
+    download: jest.fn(),
+    prepareShare: jest.fn(() => new Promise(() => {})),
+  },
+}));
 
 const pending = makePhoto({ id: 'bbbbbbbb-0000-4000-8000-000000000001' });
 const processedPath = `${USER_ID}/${pending.id}.png`;
@@ -122,5 +135,66 @@ describe('usePhoto', () => {
     );
     await waitFor(() => expect(result.current.notFound).toBe(true));
     expect(result.current.photo).toBeNull();
+  });
+});
+
+describe('the Photo screen over Realtime', () => {
+  const retryNotice = 'There was a problem, trying again automatically';
+
+  beforeEach(() => {
+    mockSearchParams.id = pending.id;
+  });
+
+  // Payloads mirror the backend's updates in divevision/src/app/supabase_api.py:
+  // record_photo_retry sets retry_count alone, mark_photo_completed resets it to 0
+  // with the processed path, and mark_photo_failed leaves it untouched.
+  it('shows the retrying notice when a retry is recorded and clears it on completion', async () => {
+    await render(<PhotoScreen />);
+    await waitFor(() => expect(screen.getByTestId('original-image')).toBeOnTheScreen());
+    expect(screen.queryByText(retryNotice)).toBeNull();
+
+    await act(async () => {
+      mockSupabase.emit({ eventType: 'UPDATE', new: { ...pending, status: 'processing' } });
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: { ...pending, status: 'processing', retry_count: 1 },
+      });
+    });
+    await waitFor(() => expect(screen.getByText(retryNotice)).toBeOnTheScreen());
+
+    await act(async () => {
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: {
+          ...pending,
+          status: 'completed',
+          retry_count: 0,
+          processed_path: processedPath,
+          thumbnail_path: null,
+        },
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId('before-after')).toBeOnTheScreen());
+    expect(screen.queryByText(retryNotice)).toBeNull();
+  });
+
+  it('replaces the retrying notice with the failure when the retries run out', async () => {
+    await render(<PhotoScreen />);
+    await act(async () => {
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: { ...pending, status: 'processing', retry_count: 2 },
+      });
+    });
+    await waitFor(() => expect(screen.getByText(retryNotice)).toBeOnTheScreen());
+
+    await act(async () => {
+      mockSupabase.emit({
+        eventType: 'UPDATE',
+        new: { ...pending, status: 'failed', retry_count: 2, failure_reason: 'internal_error' },
+      });
+    });
+    await waitFor(() => expect(screen.getByText('Enhancement failed')).toBeOnTheScreen());
+    expect(screen.queryByText(retryNotice)).toBeNull();
   });
 });

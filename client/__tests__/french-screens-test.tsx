@@ -175,6 +175,18 @@ it.each(['pending', 'processing', 'failed'] as const)('photo, %s', async (status
   expectNoEnglish();
 });
 
+it('photo, retrying', async () => {
+  showPhoto({ photo: { ...photo, status: 'processing', retry_count: 1 } });
+  await render(<PhotoScreen />);
+  expectNoEnglish();
+});
+
+it.each(['unreadable_image', 'internal_error'] as const)('photo, failed (%s)', async (failure_reason) => {
+  showPhoto({ photo: { ...photo, status: 'failed', failure_reason } });
+  await render(<PhotoScreen />);
+  expectNoEnglish();
+});
+
 it('photo, enhanced, with the before/after and the delete confirmation', async () => {
   showPhoto({
     photo: { ...photo, status: 'completed' },
