@@ -3,19 +3,21 @@ import { Platform } from 'react-native';
 
 /**
  * On the web: files dropped anywhere on the page go to `onFiles`, and `dragging` is true while
- * files are being dragged over it (ticket C12, UX-03). Does nothing on a phone, or while
- * `enabled` is false (a limit is reached, a batch is running): the browser then keeps its own
- * behaviour for the drop.
+ * files are being dragged over it (ticket C12, UX-03). Does nothing on a phone. While `enabled`
+ * is false (a limit is reached, a batch is running) dropped files are ignored, but the browser is
+ * still kept from opening them in place of the app.
  */
 export function useFileDrop(onFiles: (files: File[]) => void, enabled: boolean): boolean {
   const [dragging, setDragging] = useState(false);
   const handler = useRef(onFiles);
+  const active = useRef(enabled);
   useEffect(() => {
     handler.current = onFiles;
+    active.current = enabled;
   });
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || !enabled || typeof window === 'undefined') return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     // dragenter/dragleave also fire for every child element; count them to know when the
     // pointer really leaves the page.
     let depth = 0;
@@ -39,7 +41,7 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled: boolean):
       depth = 0;
       setDragging(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length > 0) handler.current(files);
+      if (active.current && files.length > 0) handler.current(files);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -53,7 +55,7 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled: boolean):
       depth = 0;
       setDragging(false);
     };
-  }, [enabled]);
+  }, []);
 
   return enabled && dragging;
 }

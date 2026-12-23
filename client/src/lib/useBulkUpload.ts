@@ -36,6 +36,8 @@ type BulkUpload = {
   start: (results: PickResult[]) => Promise<void>;
   /** Stop after the photo being sent; the rest are dropped without being reported. */
   cancel: () => void;
+  /** Forget what the last batch left out (skipped photos, errors). */
+  clear: () => void;
 };
 
 /** A preview URI for a file: its own on a phone, an object URL on the web. */
@@ -132,5 +134,10 @@ export function useBulkUpload({ refuse, onUploaded, onFinished }: Options): Bulk
     cancelled.current = true;
   }, []);
 
-  return { batch, skipped, errors, start, cancel };
+  const clear = useCallback(() => {
+    setSkipped(0);
+    setErrors([]);
+  }, []);
+
+  return { batch, skipped, errors, start, cancel, clear };
 }

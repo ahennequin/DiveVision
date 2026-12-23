@@ -76,7 +76,7 @@ export default function GalleryScreen() {
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<unknown>(null);
   const { limit, near, now, refresh: refreshQuota, refuse } = useUploadLimit();
-  const { batch, skipped, errors, start, cancel } = useBulkUpload({
+  const { batch, skipped, errors, start, cancel, clear } = useBulkUpload({
     refuse,
     onUploaded: () => {
       refreshQuota();
@@ -96,6 +96,7 @@ export default function GalleryScreen() {
 
   const upload = async () => {
     setPickError(null);
+    clear();
     setPicking(true);
     try {
       const results = await pickPhotos();
