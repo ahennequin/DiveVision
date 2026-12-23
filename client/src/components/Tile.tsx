@@ -41,7 +41,6 @@ const makeStyles = ({ colors }: Theme) =>
       cursor: 'pointer',
     },
     pressed: { transform: [{ scale: states.pressedScale }] },
-    selected: { outlineStyle: 'solid', outlineColor: colors.primary, outlineWidth: borderWidths.selected },
     selectedInset: {
       borderWidth: borderWidths.selected,
       borderColor: colors.primary,
@@ -133,7 +132,7 @@ export function Tile({
   size,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
-  const { ringStyle, focusProps } = useFocusRing();
+  const { ringStyle, focusProps } = useFocusRing({ inset: true });
   const filter =
     state === 'waiting'
       ? [{ brightness: states.waitingBrightness }, { saturate: states.waitingSaturation }]

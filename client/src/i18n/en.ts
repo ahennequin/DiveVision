@@ -13,12 +13,6 @@ const en = {
     showPassword: 'Show password',
     hidePassword: 'Hide password',
   },
-  appearance: {
-    label: 'Appearance',
-    auto: 'Auto',
-    light: 'Light',
-    dark: 'Dark',
-  },
   language: {
     label: 'Language',
     change: 'Language: {{name}}. Change language',

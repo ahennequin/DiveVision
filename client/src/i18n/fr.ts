@@ -15,12 +15,6 @@ const fr: Translation = {
     showPassword: 'Afficher le mot de passe',
     hidePassword: 'Masquer le mot de passe',
   },
-  appearance: {
-    label: 'Apparence',
-    auto: 'Auto',
-    light: 'Clair',
-    dark: 'Sombre',
-  },
   language: {
     label: 'Langue',
     change: 'Langue : {{name}}. Changer de langue',

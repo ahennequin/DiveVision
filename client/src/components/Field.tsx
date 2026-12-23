@@ -56,6 +56,7 @@ const makeStyles = ({ colors }: Theme) =>
       minHeight: sizes.iconButton,
       alignItems: 'center',
       justifyContent: 'center',
+      borderRadius: radii.control,
     },
   }) satisfies StyleMap;
 
@@ -65,6 +66,7 @@ export function Field({ label, hint, error, password, ...input }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { ringStyle, focusProps } = useFocusRing({ always: true });
+  const toggleRing = useFocusRing();
   const [shown, setShown] = useState(false);
   const hidden = password === true && !shown;
   return (
@@ -87,7 +89,8 @@ export function Field({ label, hint, error, password, ...input }: Props) {
             accessibilityRole="button"
             accessibilityLabel={shown ? t('field.hidePassword') : t('field.showPassword')}
             onPress={() => setShown(!shown)}
-            style={styles.toggle}>
+            {...toggleRing.focusProps}
+            style={[styles.toggle, toggleRing.ringStyle]}>
             <Icon icon={shown ? EyeOff : Eye} color="text2" />
           </Pressable>
         ) : null}

@@ -16,7 +16,6 @@ import { IconButton } from '@/components/IconButton';
 import { LanguagePicker } from '@/components/LanguagePicker';
 import { LogoMark, Wordmark } from '@/components/Logo';
 import { Notice } from '@/components/Notice';
-import { SegmentedControl } from '@/components/SegmentedControl';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Switch } from '@/components/Switch';
 import { Text } from '@/components/Text';
@@ -104,26 +103,6 @@ describe.each(SCHEMES)('shared components in the %s look', (scheme) => {
     expect(screen.getByRole('switch', { name: 'Send reports' })).toBeChecked();
     await fireEvent.press(screen.getByRole('switch', { name: 'Send reports' }));
     expect(onChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it('SegmentedControl selects one option', async () => {
-    const onChange = jest.fn();
-    await renderIn(
-      scheme,
-      <SegmentedControl
-        label="Appearance"
-        value="auto"
-        onChange={onChange}
-        segments={[
-          { value: 'auto', label: 'Auto' },
-          { value: 'light', label: 'Light' },
-          { value: 'dark', label: 'Dark' },
-        ]}
-      />,
-    );
-    expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked();
-    await fireEvent.press(screen.getByRole('radio', { name: 'Dark' }));
-    expect(onChange).toHaveBeenCalledWith('dark');
   });
 
   it.each([
@@ -302,6 +281,33 @@ describe('focus ring on the web', () => {
       target: { matches: () => false },
     });
     expect(ring().outlineColor).toBeUndefined();
+  });
+
+  it('shows on the password toggle by keyboard', async () => {
+    await renderIn('dark', <Field label="Password" value="" onChangeText={noop} password />);
+    const toggle = () => screen.getByRole('button', { name: 'Show password' });
+    expect(flat(toggle().props.style).outlineColor).toBeUndefined();
+    await fireEvent(toggle(), 'focus', {
+      target: { matches: (selector: string) => selector === ':focus-visible' },
+    });
+    expect(flat(toggle().props.style)).toMatchObject({
+      outlineWidth: 2,
+      outlineOffset: 2,
+      outlineColor: colorsOf('dark').primary,
+    });
+  });
+
+  it('is drawn inside a gallery tile so neighbours cannot cover it', async () => {
+    await renderIn('dark', <Tile accessibilityLabel="Photo" onPress={noop} />);
+    const tile = () => screen.getByRole('button', { name: 'Photo' });
+    await fireEvent(tile(), 'focus', {
+      target: { matches: (selector: string) => selector === ':focus-visible' },
+    });
+    expect(flat(tile().props.style)).toMatchObject({
+      outlineWidth: 2,
+      outlineOffset: -4,
+      outlineColor: colorsOf('dark').primary,
+    });
   });
 
   it('is on whenever a text field has focus', async () => {

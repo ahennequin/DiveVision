@@ -311,11 +311,6 @@ export const motion = {
 /** 5.5 focus: 2 px `primary` outline, 2 px offset. */
 export const focusRing = { width: 2, offset: 2 } as const;
 
-export type Tokens = {
-  scheme: Scheme;
-  colors: Palette;
-};
-
 export const logoSvg = {
   /** 5.3: the split lens on a 32 px grid. The colours come from the palette. */
   viewBox: '0 0 32 32',
