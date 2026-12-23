@@ -17,9 +17,8 @@ rejected because Redis is not persisted and cannot be updated atomically with th
   in that window, the API removes the Original once the upload returns.
 - An API process that dies mid-upload leaves a `pending` row, which the sweeper (ADR-0002)
   eventually marks `failed`; it counts against the quota until the User deletes it.
-- A Photo whose enhancement fails still counts as an upload. Retrying it
-  (`POST /photos/{id}/retry/`) does not count again, so a Photo that always fails can be retried
-  without limit, one Enhancement Job at a time.
+- A Photo whose enhancement fails still counts as an upload. There is no manual retry, so
+  the User deletes it and uploads again, which counts again.
 - `GET /quota/` reads the two counts through `quota_usage`, the database function
   `reserve_photo` itself uses, so the route and the enforcement cannot disagree.
 - Deleting the account resets both counts.
