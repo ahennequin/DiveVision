@@ -61,7 +61,7 @@ describe.each(SCHEMES)('screens in the %s look', (scheme) => {
 
   it('gallery', async () => {
     await renderIn(scheme, <GalleryScreen />);
-    expect(flat(screen.getByRole('button', { name: 'Upload a photo' }).props.style).backgroundColor).toBe(c.primary);
+    expect(flat(screen.getByRole('button', { name: 'Upload' }).props.style).backgroundColor).toBe(c.primary);
     expect(flat(screen.getByText('Failed').parent?.props.style).backgroundColor).toBe(c.badgeFailedBg);
     // An enhanced tile carries no badge; its label still says so.
     expect(screen.getByRole('button', { name: /, Enhanced$/ })).toBeOnTheScreen();

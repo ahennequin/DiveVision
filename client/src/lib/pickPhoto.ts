@@ -32,11 +32,39 @@ export function toUpload(asset: ImagePicker.ImagePickerAsset): PickedPhoto {
   return { file: { uri: asset.uri, name, type }, name };
 }
 
-/** Let the User choose one photo from their library; null if they cancel. */
-export async function pickPhoto(): Promise<PickedPhoto | null> {
+/** One chosen file: ready to upload, or the reason it will not be. */
+export type PickResult = { photo: PickedPhoto } | { error: PickPhotoError };
+
+/** Validate each asset on its own: a refused file does not affect the others. */
+export function toResults(assets: ImagePicker.ImagePickerAsset[]): PickResult[] {
+  return assets.map((asset): PickResult => {
+    try {
+      return { photo: toUpload(asset) };
+    } catch (e) {
+      if (e instanceof PickPhotoError) return { error: e };
+      throw e;
+    }
+  });
+}
+
+/** A file dropped on the web gallery, shaped like a picked asset. */
+export function assetFromFile(file: File): ImagePicker.ImagePickerAsset {
+  return {
+    uri: '',
+    width: 0,
+    height: 0,
+    file,
+    fileName: file.name || null,
+    mimeType: file.type,
+    fileSize: file.size,
+  };
+}
+
+/** Let the User choose one or several photos; null if they cancel. */
+export async function pickPhotos(): Promise<PickResult[] | null> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: 'images',
-    allowsMultipleSelection: false,
+    allowsMultipleSelection: true,
     quality: 1,
     // iOS: hand over HEIC photos as JPEG, which the API accepts.
     preferredAssetRepresentationMode:
@@ -45,5 +73,5 @@ export async function pickPhoto(): Promise<PickedPhoto | null> {
   if (result.canceled || result.assets.length === 0) {
     return null;
   }
-  return toUpload(result.assets[0]);
+  return toResults(result.assets);
 }
