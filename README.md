@@ -163,8 +163,8 @@ midnight UTC. See `docs/adr/0003-per-user-upload-quota.md`.
 ### Backfilling thumbnails (owner action)
 
 Photos enhanced before thumbnails existed (migration `20261217090000`) have a null
-`thumbnail_path`, so the gallery shows a placeholder for them. After applying that migration to
-the hosted project, run once, from a machine or container with the API's `.env` (it needs
+`thumbnail_path`, so the gallery loads their full-size Enhanced Image instead. After applying that
+migration to the hosted project, run once, from a machine or container with the API's `.env` (it needs
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`):
 
 ```
