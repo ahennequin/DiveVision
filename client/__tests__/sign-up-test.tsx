@@ -1,13 +1,17 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import SignUpScreen from '@/app/sign-up';
 import { AuthFailure } from '@/i18n/errors';
-import { signUp } from '@/lib/auth';
+import { resendConfirmation, signUp } from '@/lib/auth';
 import { MIN_PASSWORD_LENGTH, POLICY_VERSION } from '@/lib/policy';
 import { mockRouter } from '@/test-utils/mockRouter';
 
 jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
-jest.mock('@/lib/auth', () => ({ signIn: jest.fn(), signUp: jest.fn() }));
+jest.mock('@/lib/auth', () => ({
+  signIn: jest.fn(),
+  signUp: jest.fn(),
+  resendConfirmation: jest.fn(),
+}));
 
 const CONSENT = 'I am 16 or older and I accept the Terms and the Privacy policy';
 
@@ -60,13 +64,70 @@ it('can also be submitted from the keyboard once the box is ticked', async () =>
   expect(signUp).toHaveBeenCalledTimes(1);
 });
 
-it('goes to sign-in with the confirmation notice when the email must be confirmed', async () => {
+async function signUpNeedingConfirmation() {
   jest.mocked(signUp).mockResolvedValueOnce('confirm-email');
   await render(<SignUpScreen />);
   await fillIn('new@example.com', 'secret1');
   await fireEvent.press(screen.getByRole('checkbox', { name: CONSENT }));
   await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
-  expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/sign-in', params: { confirm: '1' } });
+}
+
+describe('confirm your email', () => {
+  it('replaces the form with the confirmation state naming the address', async () => {
+    await signUpNeedingConfirmation();
+    expect(await screen.findByText('Check your email')).toBeOnTheScreen();
+    expect(screen.getByText(/new@example\.com/)).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+  });
+
+  it('starts the resend in its cooldown, counts down, then sends again and cools down again', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    await signUpNeedingConfirmation();
+    const waiting = await screen.findByRole('button', { name: 'Send again in 60 s' });
+    expect(waiting).toBeDisabled();
+    await fireEvent.press(waiting);
+    expect(resendConfirmation).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByRole('button', { name: 'Send again in 30 s' })).toBeDisabled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    jest.mocked(resendConfirmation).mockResolvedValueOnce();
+    await fireEvent.press(screen.getByRole('button', { name: 'Send the email again' }));
+    expect(resendConfirmation).toHaveBeenCalledWith('new@example.com');
+    expect(await screen.findByText('The email was sent again.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Send again in 60 s' })).toBeDisabled();
+  });
+
+  it('shows why a resend failed and lets the User try again at once', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    await signUpNeedingConfirmation();
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    jest.mocked(resendConfirmation).mockRejectedValueOnce(new AuthFailure('over_email_send_rate_limit'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Send the email again' }));
+    expect(
+      await screen.findByText('Too many attempts. Please wait a moment and try again.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Send the email again' })).toBeEnabled();
+  });
+
+  it('offers to use another email, back at the form', async () => {
+    await signUpNeedingConfirmation();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Use another email' }));
+    expect(screen.getByLabelText('Email')).toBeOnTheScreen();
+  });
+
+  it('returns to sign in with the arrow button', async () => {
+    await signUpNeedingConfirmation();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Back to sign in' }));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/sign-in');
+  });
 });
 
 it('shows why sign-up failed', async () => {

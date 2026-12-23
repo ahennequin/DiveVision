@@ -91,7 +91,10 @@ export function RootNavigator() {
       <Stack.Protected guard={session === null}>
         <Stack.Screen name="sign-in" options={{ title: t('common.appName') }} />
         <Stack.Screen name="sign-up" options={{ title: t('common.appName') }} />
+        <Stack.Screen name="forgot-password" options={{ title: t('common.appName') }} />
       </Stack.Protected>
+      {/* The emailed link signs the User in, then they choose a password here: open to both. */}
+      <Stack.Screen name="reset-password" options={{ title: t('common.appName') }} />
     </Stack>
   );
 }

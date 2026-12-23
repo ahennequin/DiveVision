@@ -1,4 +1,4 @@
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -7,10 +7,11 @@ import { AuthLayout } from '@/components/AuthLayout';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Field';
 import { Notice } from '@/components/Notice';
+import { ResendEmail } from '@/components/ResendEmail';
 import { Text } from '@/components/Text';
 import { ErrorMessage } from '@/components/ui';
-import { AppError } from '@/i18n/errors';
-import { signIn } from '@/lib/auth';
+import { AppError, AuthFailure } from '@/i18n/errors';
+import { resendConfirmation, signIn } from '@/lib/auth';
 import { useThemedStyles, type StyleMap } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 
@@ -21,9 +22,10 @@ export default function SignInScreen() {
   const [error, setError] = useState<unknown>(null);
   const { t } = useTranslation();
   const router = useRouter();
-  // `/sign-up` sends the User here with `confirm=1` once the confirmation email is on its way.
-  const { confirm } = useLocalSearchParams<{ confirm?: string }>();
   const styles = useThemedStyles(makeStyles);
+
+  // I-D: Supabase refused the sign-in because the email is not confirmed yet.
+  const unconfirmed = error instanceof AuthFailure && error.code === 'email_not_confirmed';
 
   const submit = async () => {
     if (busy) return;
@@ -65,8 +67,22 @@ export default function SignInScreen() {
         onChangeText={setPassword}
         onSubmitEditing={submit}
       />
-      <ErrorMessage error={error} />
-      {confirm === '1' ? <Notice tone="ok">{t('signIn.confirmEmail')}</Notice> : null}
+      <Button
+        label={t('signIn.forgotPassword')}
+        variant="quiet"
+        fill={false}
+        onPress={() => router.push('/forgot-password')}
+      />
+      {unconfirmed ? (
+        <>
+          <Notice tone="warn" title={t('signIn.unconfirmedTitle')}>
+            {t('signIn.unconfirmedBody')}
+          </Notice>
+          <ResendEmail variant="quiet" onResend={() => resendConfirmation(email.trim())} />
+        </>
+      ) : (
+        <ErrorMessage error={error} />
+      )}
       <View style={styles.actions}>
         <Button label={t('signIn.signInButton')} onPress={submit} busy={busy} />
         <Button

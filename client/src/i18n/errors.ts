@@ -20,6 +20,8 @@ const AUTH_CODES = new Set([
   'over_request_rate_limit',
   'over_email_send_rate_limit',
   'signup_disabled',
+  'same_password',
+  'otp_expired',
 ]);
 
 /**
@@ -40,7 +42,7 @@ export function describeError(t: TFunction, error: unknown): string {
 
 /** A Supabase auth failure, keyed by its error `code`. */
 export class AuthFailure extends AppError {
-  constructor(code: string | undefined) {
+  constructor(readonly code: string | undefined) {
     super(code && AUTH_CODES.has(code) ? `errors.auth.${code}` : 'errors.auth.generic');
     this.name = 'AuthFailure';
   }

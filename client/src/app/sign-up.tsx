@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { AuthLayout } from '@/components/AuthLayout';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
+import { ConfirmEmail } from '@/components/ConfirmEmail';
 import { Field } from '@/components/Field';
 import { Text } from '@/components/Text';
 import { ErrorMessage } from '@/components/ui';
@@ -21,6 +22,8 @@ export default function SignUpScreen() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // The address a confirmation email was sent to, once sign-up needs one.
+  const [confirming, setConfirming] = useState<string | null>(null);
   const { t } = useTranslation();
   const router = useRouter();
   const styles = useThemedStyles(makeStyles);
@@ -37,7 +40,7 @@ export default function SignUpScreen() {
     try {
       const consent = { version: POLICY_VERSION, acceptedAt: new Date().toISOString() };
       if ((await signUp(email.trim(), password, consent)) === 'confirm-email') {
-        router.replace({ pathname: '/sign-in', params: { confirm: '1' } });
+        setConfirming(email.trim());
       }
       // Signed straight in: the root layout swaps this screen for the gallery.
     } catch (e) {
@@ -46,6 +49,21 @@ export default function SignUpScreen() {
       setBusy(false);
     }
   };
+
+  if (confirming !== null) {
+    return (
+      <AuthLayout>
+        <ConfirmEmail
+          email={confirming}
+          onUseAnother={() => {
+            setConfirming(null);
+            setPassword('');
+            setAccepted(false);
+          }}
+        />
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout>

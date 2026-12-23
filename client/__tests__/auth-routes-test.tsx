@@ -29,7 +29,17 @@ it('offers both auth routes to a signed-out User, and not the gallery', async ()
   await render(<RootNavigator />);
   expect(screen.getByText('screen:sign-in')).toBeOnTheScreen();
   expect(screen.getByText('screen:sign-up')).toBeOnTheScreen();
+  expect(screen.getByText('screen:forgot-password')).toBeOnTheScreen();
   expect(screen.queryByText('screen:(app)')).toBeNull();
+});
+
+it('keeps the reset-password route open to both, since its link signs the User in', async () => {
+  jest.mocked(useSession).mockReturnValue({ session: null, loading: false });
+  await render(<RootNavigator />);
+  expect(screen.getByText('screen:reset-password')).toBeOnTheScreen();
+  jest.mocked(useSession).mockReturnValue({ session: { user: { id: 'u' } } as never, loading: false });
+  await render(<RootNavigator />);
+  expect(screen.getAllByText('screen:reset-password').length).toBeGreaterThan(0);
 });
 
 it('redirects a signed-in User away from both auth routes', async () => {
@@ -37,5 +47,6 @@ it('redirects a signed-in User away from both auth routes', async () => {
   await render(<RootNavigator />);
   expect(screen.queryByText('screen:sign-in')).toBeNull();
   expect(screen.queryByText('screen:sign-up')).toBeNull();
+  expect(screen.queryByText('screen:forgot-password')).toBeNull();
   expect(screen.getByText('screen:(app)')).toBeOnTheScreen();
 });

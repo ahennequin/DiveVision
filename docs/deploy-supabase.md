@@ -77,4 +77,19 @@ Local development behaves as before. The one edit to `config.toml` renames `[inb
 thing to watch: `config.toml` pins Postgres 15 and new
 hosted projects run a later major version, so `link` may warn about the mismatch.
 
-The password reset screens are not built yet; only the settings they need are in place.
+## Redirect URLs for the email links
+
+The app's emailed links land on two routes of the web app, both under `PROD_SITE_URL`:
+
+| Route | Used by | Behaviour |
+|---|---|---|
+| `/reset-password` | the "Forgot your password?" email (`resetPasswordForEmail`, `redirectTo`) | The link signs the User in; they choose a new password and stay signed in. An expired or already used link shows "This link has expired" with "Send a new one". |
+| `/` (the site URL) | the sign-up confirmation email | Opening the link confirms the address and signs the User in. |
+
+Both must be allowed redirects. The default `PROD_REDIRECT_URLS` (`$PROD_SITE_URL/**`) already
+covers them; if you set it yourself, list `$PROD_SITE_URL/reset-password` explicitly. Locally, `supabase/config.toml` allows the Expo web URL
+`http://localhost:8081/reset-password` in `additional_redirect_urls`. A link that fails Supabase's check falls
+back to the site URL and does not open the reset screen.
+
+Resends are limited to one per 60 seconds per address (the table above); the client shows the same
+60-second countdown on "Send the email again".

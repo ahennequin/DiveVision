@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { AuthFailure } from '@/i18n/errors';
@@ -88,4 +89,38 @@ export async function signUp(
  */
 export async function signOut(): Promise<void> {
   await getSupabase().auth.signOut({ scope: 'local' });
+}
+
+/** Where an emailed link brings the User back: a route of this app, on the web origin or the app scheme. */
+function redirectTo(path: string): string {
+  return Linking.createURL(path);
+}
+
+/** Sends the confirmation email of an account that has not confirmed it yet. */
+export async function resendConfirmation(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resend({ type: 'signup', email });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
+}
+
+/**
+ * Asks for a password-reset email. Supabase answers the same for an email with no account, so a
+ * success proves nothing about the account and the screen must word it neutrally.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(email, {
+    redirectTo: redirectTo('/reset-password'),
+  });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
+}
+
+/** Sets the password of the signed-in User; after a reset link the session is the link's own. */
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({ password });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
 }
