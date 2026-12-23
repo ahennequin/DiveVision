@@ -49,3 +49,17 @@ jest.mock('expo-font', () => ({
   ...jest.requireActual('expo-font'),
   useFonts: () => [true, null],
 }));
+
+// The SDK starts a clean-up timer when it is imported (for tracing, which is off here); it would
+// keep the Jest worker alive.
+jest.mock('@sentry/react-native/dist/js/utils/AsyncExpiringMap', () => ({
+  AsyncExpiringMap: class {
+    set() {}
+    get() {}
+    has() {
+      return false;
+    }
+    delete() {}
+    clear() {}
+  },
+}));

@@ -81,8 +81,17 @@ const fr: Translation = {
     showOriginal: "Afficher l'originale",
     showEnhanced: 'Afficher la photo améliorée',
   },
+  crash: {
+    title: 'Quelque chose s’est mal passé',
+    body: 'La page a rencontré une erreur inattendue. Vos photos sont en sécurité.',
+    reload: 'Recharger',
+    back: 'Retour à mes photos',
+  },
   account: {
     title: 'Compte',
+    errorReports: 'Envoyer des rapports d’erreur anonymes',
+    errorReportsHint:
+      'Quand l’app plante, un rapport sans votre nom, votre e-mail, vos photos ni vos liens m’aide à corriger le problème.',
     signedInAs: 'Connecté en tant que',
     signOut: 'Se déconnecter',
     deleteHeading: 'Supprimer le compte',

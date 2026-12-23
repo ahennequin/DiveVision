@@ -55,6 +55,10 @@ Copy `.env.example` to `.env`. The client holds only public values — the Supab
 publishable (anon) key and the API URL — and refuses to start with a secret/service-role key.
 `EXPO_PUBLIC_*` values are compiled into the bundle, so change them and rebuild.
 
+Optional `EXPO_PUBLIC_SENTRY_DSN` turns on scrubbed error reports to hosted Sentry (see
+`docs/adr/0004-error-reporting.md`); unset, nothing is sent. Users can opt out with "Send anonymous
+error reports" on the Account screen.
+
 ## Running it
 
 ```sh

@@ -6,10 +6,12 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { LanguagePicker } from '@/components/LanguagePicker';
+import { Switch } from '@/components/Switch';
 import { Text } from '@/components/Text';
 import { ErrorMessage } from '@/components/ui';
 import { getApi } from '@/lib/api';
 import { signOut, useSession } from '@/lib/auth';
+import { reportsEnabled, saveAccountChoice } from '@/lib/errorReporting';
 import { useThemedStyles, type StyleMap } from '@/theme/ThemeProvider';
 import { sizes, space } from '@/theme/tokens';
 
@@ -19,6 +21,18 @@ export default function AccountScreen() {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const [error, setError] = useState<unknown>(null);
+  const [reports, setReports] = useState(reportsEnabled);
+  const [reportsError, setReportsError] = useState<unknown>(null);
+
+  const changeReports = async (value: boolean) => {
+    setReportsError(null);
+    try {
+      await saveAccountChoice(value);
+      setReports(value);
+    } catch (e) {
+      setReportsError(e);
+    }
+  };
 
   const deleteAccount = async () => {
     setBusy(true);
@@ -46,6 +60,18 @@ export default function AccountScreen() {
       <Card padded>
         <Text variant="heading">{t('language.label')}</Text>
         <LanguagePicker />
+      </Card>
+
+      <Card padded>
+        <Switch
+          label={t('account.errorReports')}
+          value={reports}
+          onValueChange={(value) => void changeReports(value)}
+        />
+        <Text variant="small" tone="text2">
+          {t('account.errorReportsHint')}
+        </Text>
+        <ErrorMessage error={reportsError} />
       </Card>
 
       <Card padded>
