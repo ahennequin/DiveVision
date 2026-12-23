@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   FlatList,
@@ -14,6 +15,7 @@ import {
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button, ErrorMessage, colors } from '@/components/ui';
 import { getApi } from '@/lib/api';
+import { useLocale } from '@/i18n/useLanguage';
 import { useUserId } from '@/lib/auth';
 import { pickPhoto } from '@/lib/pickPhoto';
 import type { Photo } from '@/lib/photos';
@@ -22,11 +24,13 @@ import { useMyPhotos } from '@/lib/useMyPhotos';
 const TILE_MIN_WIDTH = 160;
 
 export default function GalleryScreen() {
+  const { t } = useTranslation();
+  const { formatDateTime } = useLocale();
   const userId = useUserId();
   const router = useRouter();
   const { photos, thumbnails, loading, error, hasMore, loadMore } = useMyPhotos(userId);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<unknown>(null);
   const { width } = useWindowDimensions();
   const columns = Math.max(2, Math.min(5, Math.floor((width - 16) / TILE_MIN_WIDTH)));
 
@@ -39,7 +43,7 @@ export default function GalleryScreen() {
       const created = await getApi().uploadPhoto(picked.file, picked.name);
       router.push({ pathname: '/photos/[id]', params: { id: created.id } });
     } catch (e) {
-      setUploadError((e as Error).message);
+      setUploadError(e);
     } finally {
       setUploading(false);
     }
@@ -48,7 +52,10 @@ export default function GalleryScreen() {
   const renderItem = ({ item }: { item: Photo }) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Photo from ${new Date(item.created_at).toLocaleString()}, ${item.status}`}
+      accessibilityLabel={t('gallery.tileLabel', {
+        date: formatDateTime(item.created_at),
+        status: t(`status.${item.status}`),
+      })}
       onPress={() => router.push({ pathname: '/photos/[id]', params: { id: item.id } })}
       style={[styles.tile, { width: `${100 / columns}%` }]}>
       <View style={styles.thumbnail}>
@@ -63,8 +70,8 @@ export default function GalleryScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.toolbar}>
-        <Button label="Upload a photo" onPress={upload} busy={uploading} />
-        <ErrorMessage message={uploadError ?? error} />
+        <Button label={t('gallery.upload')} onPress={upload} busy={uploading} />
+        <ErrorMessage error={uploadError ?? error} />
       </View>
       <FlatList
         key={columns}
@@ -75,9 +82,7 @@ export default function GalleryScreen() {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           loading ? null : (
-            <Text style={styles.empty}>
-              No photos yet. Upload an underwater photo to enhance it.
-            </Text>
+            <Text style={styles.empty}>{t('gallery.empty')}</Text>
           )
         }
         ListFooterComponent={
@@ -85,7 +90,7 @@ export default function GalleryScreen() {
             <ActivityIndicator color={colors.primary} style={styles.footer} />
           ) : hasMore ? (
             <View style={styles.footer}>
-              <Button label="Load more" variant="secondary" onPress={loadMore} />
+              <Button label={t('gallery.loadMore')} variant="secondary" onPress={loadMore} />
             </View>
           ) : null
         }

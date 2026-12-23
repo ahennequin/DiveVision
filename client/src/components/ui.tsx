@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { describeError } from '@/i18n/errors';
 
 export const colors = {
   background: '#F4F8FB',
@@ -44,11 +47,13 @@ export function Button({ label, onPress, variant = 'primary', disabled, busy }: 
   );
 }
 
-export function ErrorMessage({ message }: { message: string | null }) {
-  if (!message) return null;
+/** Shows `error` as client-written text in the current language (see `describeError`). */
+export function ErrorMessage({ error }: { error: unknown }) {
+  const { t } = useTranslation();
+  if (error === null || error === undefined) return null;
   return (
     <Text accessibilityRole="alert" style={styles.error}>
-      {message}
+      {describeError(t, error)}
     </Text>
   );
 }

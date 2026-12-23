@@ -12,7 +12,7 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | `/sign-in`     | `src/app/sign-in.tsx`         | Sign in or sign up (email + password, Supabase Auth). Sign-up is open. |
 | `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload a photo.          |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: before/after comparison once enhanced; delete it.        |
-| `/account`     | `src/app/(app)/account.tsx`   | Sign out; delete my account (and every Photo).                        |
+| `/account`     | `src/app/(app)/account.tsx`   | Change language; sign out; delete my account (and every Photo).       |
 
 `src/app/_layout.tsx` guards the routes with `Stack.Protected`: without a session only
 `/sign-in` exists, with one only the `(app)` group does.
@@ -29,6 +29,13 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 - **Writes go through the API** (`src/api/client.ts`): `POST /photos/` (upload, answers
   `pending` at once), `DELETE /photos/{id}/`, `DELETE /account/`, each with
   `Authorization: Bearer <Supabase access token>`.
+
+## Languages
+
+The interface is English and French (`src/i18n/`; see `docs/adr/0006-client-translations-and-error-text.md`).
+The first visit follows the device language, the picker (signed-out footer, Account screen)
+overrides it and is remembered on the device. To add a language: copy `en.ts`, translate it, and
+add one entry to `languages.ts`. Never show a server sentence: errors go through `describeError`.
 
 ## Configuration
 

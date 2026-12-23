@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Image,
   Pressable,
@@ -28,6 +29,7 @@ const STEP = 0.1;
  * readers) adjust it like a slider.
  */
 export function BeforeAfter({ before, after }: Props) {
+  const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const [aspectRatio, setAspectRatio] = useState(4 / 3);
   const [position, setPosition] = useState(0.5);
@@ -66,9 +68,9 @@ export function BeforeAfter({ before, after }: Props) {
         testID="before-after"
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel="Before and after comparison"
-        accessibilityHint="Shows more of the original photo as the value increases"
-        accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}% original` }}
+        accessibilityLabel={t('beforeAfter.label')}
+        accessibilityHint={t('beforeAfter.hint')}
+        accessibilityValue={{ min: 0, max: 100, now: percent, text: t('beforeAfter.value', { percent }) }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={onAccessibilityAction}
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
@@ -95,30 +97,26 @@ export function BeforeAfter({ before, after }: Props) {
           />
         </View>
         <View style={[styles.divider, { left: position * width - 1 }]} />
-        <Text style={[styles.tag, styles.tagLeft]}>
-          Before
-        </Text>
-        <Text style={[styles.tag, styles.tagRight]}>
-          After
-        </Text>
+        <Text style={[styles.tag, styles.tagLeft]}>{t('beforeAfter.before')}</Text>
+        <Text style={[styles.tag, styles.tagRight]}>{t('beforeAfter.after')}</Text>
       </View>
       <View style={styles.shortcuts}>
         {(
           [
-            ['Before', 1],
-            ['Split', 0.5],
-            ['After', 0],
+            ['before', 'showBefore', 1],
+            ['split', 'showSplit', 0.5],
+            ['after', 'showAfter', 0],
           ] as const
-        ).map(([label, value]) => (
+        ).map(([name, showKey, value]) => (
           <Pressable
-            key={label}
+            key={name}
             accessibilityRole="button"
-            accessibilityLabel={`Show ${label.toLowerCase()}`}
+            accessibilityLabel={t(`beforeAfter.${showKey}`)}
             accessibilityState={{ selected: position === value }}
             onPress={() => setPosition(value)}
             style={[styles.shortcut, position === value && styles.shortcutSelected]}>
             <Text style={[styles.shortcutLabel, position === value && styles.shortcutLabelSelected]}>
-              {label}
+              {t(`beforeAfter.${name}`)}
             </Text>
           </Pressable>
         ))}

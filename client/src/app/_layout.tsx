@@ -1,5 +1,8 @@
+import '@/i18n';
+
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Text } from 'react-native';
 
 import { Centered, colors } from '@/components/ui';
@@ -7,12 +10,14 @@ import { AuthProvider, useSession } from '@/lib/auth';
 import { configResult } from '@/lib/config';
 
 export default function RootLayout() {
+  const { t } = useTranslation();
   if (configResult.error !== null) {
     return (
       <Centered>
         <Text style={{ fontSize: 18, fontWeight: '600', color: colors.text }}>
-          DiveVision is not configured
+          {t('config.notConfigured')}
         </Text>
+        {/* A developer diagnostic (variable names), not interface text, so it is not translated. */}
         <Text style={{ color: colors.muted, textAlign: 'center' }}>{configResult.error}</Text>
       </Centered>
     );
@@ -26,6 +31,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
+  const { t } = useTranslation();
   const { session, loading } = useSession();
 
   if (loading) {
@@ -45,7 +51,7 @@ function RootNavigator() {
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>
-        <Stack.Screen name="sign-in" options={{ title: 'DiveVision' }} />
+        <Stack.Screen name="sign-in" options={{ title: t('common.appName') }} />
       </Stack.Protected>
     </Stack>
   );

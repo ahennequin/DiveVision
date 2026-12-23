@@ -1,13 +1,7 @@
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text } from 'react-native';
 
 import type { PhotoStatus } from '@/lib/photos';
-
-const LABELS: Record<PhotoStatus, string> = {
-  pending: 'Queued',
-  processing: 'Enhancing…',
-  completed: 'Enhanced',
-  failed: 'Failed',
-};
 
 const BACKGROUNDS: Record<PhotoStatus, string> = {
   pending: '#E8EEF3',
@@ -17,8 +11,11 @@ const BACKGROUNDS: Record<PhotoStatus, string> = {
 };
 
 export function StatusBadge({ status }: { status: PhotoStatus }) {
+  const { t } = useTranslation();
   return (
-    <Text style={[styles.badge, { backgroundColor: BACKGROUNDS[status] }]}>{LABELS[status]}</Text>
+    <Text style={[styles.badge, { backgroundColor: BACKGROUNDS[status] }]}>
+      {t(`status.${status}`)}
+    </Text>
   );
 }
 

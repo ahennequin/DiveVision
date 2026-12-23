@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { ApiError } from '@/api/client';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { usePhoto } from '@/lib/usePhoto';
@@ -82,11 +83,11 @@ it('deletes the photo through the API after confirmation', async () => {
 
 it('keeps the photo when deletion fails', async () => {
   show({});
-  mockApi.deletePhoto.mockRejectedValueOnce(new Error('Photo not found'));
+  mockApi.deletePhoto.mockRejectedValueOnce(new ApiError(404));
   await render(<PhotoScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete photo' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
-  expect(await screen.findByText('Photo not found')).toBeOnTheScreen();
+  expect(await screen.findByText('This item no longer exists.')).toBeOnTheScreen();
   expect(notifyPhotoDeleted).not.toHaveBeenCalled();
   expect(mockRouter.back).not.toHaveBeenCalled();
 });

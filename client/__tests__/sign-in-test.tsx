@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import SignInScreen from '@/app/sign-in';
+import { AuthFailure } from '@/i18n/errors';
 import { signIn, signUp } from '@/lib/auth';
 
 jest.mock('@/lib/auth', () => ({ signIn: jest.fn(), signUp: jest.fn() }));
@@ -20,11 +21,11 @@ it('signs in with Supabase', async () => {
 });
 
 it('shows why sign-in failed', async () => {
-  jest.mocked(signIn).mockRejectedValueOnce(new Error('Invalid login credentials'));
+  jest.mocked(signIn).mockRejectedValueOnce(new AuthFailure('invalid_credentials'));
   await render(<SignInScreen />);
   await fillIn('diver@example.com', 'wrong');
   await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
-  expect(await screen.findByText('Invalid login credentials')).toBeOnTheScreen();
+  expect(await screen.findByText('Wrong email or password.')).toBeOnTheScreen();
 });
 
 it('asks for both fields before calling Supabase', async () => {

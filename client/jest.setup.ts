@@ -8,3 +8,28 @@ process.env.EXPO_PUBLIC_API_URL = 'https://api.test';
 jest
   .spyOn(require('react-native').Image, 'getSize')
   .mockImplementation((...args: unknown[]) => (args[1] as (w: number, h: number) => void)(400, 300));
+
+// Jest's node environment has no (usable) localStorage; the language is remembered in this one.
+const memory = new Map<string, string>();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => void memory.set(key, String(value)),
+    removeItem: (key: string) => void memory.delete(key),
+    clear: () => memory.clear(),
+  },
+});
+
+// Screens render in the default (English) interface; i18n tests override what they need.
+jest.mock('expo-sqlite/localStorage/install', () => ({}));
+const i18n = (require('@/i18n') as typeof import('@/i18n')).default;
+
+// A `t()` call for a key that no resource defines (a typo, a dynamic `status.${status}` with a new
+// value) fails whichever test renders it. Lookups that pass their own `defaultValue` are intended.
+i18n.options.saveMissing = true;
+i18n.options.missingKeyHandler = (_lngs, _ns, key, _fallback, _update, options) => {
+  if ((options as { defaultValue?: unknown } | undefined)?.defaultValue === undefined) {
+    throw new Error(`Missing translation key: ${key}`);
+  }
+};

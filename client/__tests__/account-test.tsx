@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { ApiError } from '@/api/client';
 import AccountScreen from '@/app/(app)/account';
 import { signOut } from '@/lib/auth';
 
@@ -33,11 +34,11 @@ it('deletes the account through the API, then signs out', async () => {
 });
 
 it('stays signed in when deletion fails', async () => {
-  mockApi.deleteAccount.mockRejectedValueOnce(new Error('Could not delete account'));
+  mockApi.deleteAccount.mockRejectedValueOnce(new ApiError(400));
   await render(<AccountScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete my account' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Delete everything' }));
-  expect(await screen.findByText('Could not delete account')).toBeOnTheScreen();
+  expect(await screen.findByText('The request was refused. Please try again.')).toBeOnTheScreen();
   expect(signOut).not.toHaveBeenCalled();
 });
 

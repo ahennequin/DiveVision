@@ -25,7 +25,7 @@ it('names an unnamed photo after its type', () => {
 
 it('rejects formats the API refuses', () => {
   expect(() => toUpload(asset({ mimeType: 'image/heic' }))).toThrow(
-    'Only JPEG and PNG photos are supported.',
+    'errors.pick.unsupportedFormat',
   );
 });
 
@@ -35,6 +35,6 @@ it('accepts photos up to the API upload limit of 25 MiB', () => {
 
 it('rejects photos over the API upload limit of 25 MiB', () => {
   expect(() => toUpload(asset({ fileSize: 25 * 1024 * 1024 + 1 }))).toThrow(
-    'This photo is larger than 25 MB.',
+    'errors.pick.tooLarge',
   );
 });

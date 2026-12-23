@@ -9,7 +9,7 @@ type PhotoState = {
   loading: boolean;
   /** True once the Photo is known not to exist (or not to be the User's). */
   notFound: boolean;
-  error: string | null;
+  error: Error | null;
 };
 
 const NO_IMAGES: PhotoImages = { original: null, enhanced: null };
@@ -47,7 +47,7 @@ export function usePhoto(userId: string, photoId: string): PhotoState {
       .then((photo) => show(photo, id))
       .catch((e: Error) => {
         if (id === request.current) {
-          setState((s) => ({ ...s, loading: false, error: e.message }));
+          setState((s) => ({ ...s, loading: false, error: e }));
         }
       });
   }, [userId, photoId, show]);
@@ -68,7 +68,7 @@ export function usePhoto(userId: string, photoId: string): PhotoState {
         if (change.new.id === photoId && change.new.user_id === userId) {
           const id = ++request.current;
           show(change.new, id).catch((e: Error) => {
-            if (id === request.current) setState((s) => ({ ...s, error: e.message }));
+            if (id === request.current) setState((s) => ({ ...s, error: e }));
           });
         }
       },

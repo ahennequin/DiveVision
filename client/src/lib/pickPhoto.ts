@@ -2,6 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
 import type { UploadFile } from '@/api/client';
+import { AppError } from '@/i18n/errors';
 
 /** The API's limits (`MAX_UPLOAD_BYTES`, `ACCEPTED_FORMATS` in main.py). */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -9,22 +10,22 @@ const ACCEPTED_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png
 
 export type PickedPhoto = { file: UploadFile; name: string };
 
-export class PickPhotoError extends Error {}
+export class PickPhotoError extends AppError {}
 
 /** Turn a picked asset into an upload, rejecting what the API would refuse. */
 export function toUpload(asset: ImagePicker.ImagePickerAsset): PickedPhoto {
   const type = asset.mimeType ?? asset.file?.type ?? '';
   if (!(type in ACCEPTED_TYPES)) {
-    throw new PickPhotoError('Only JPEG and PNG photos are supported.');
+    throw new PickPhotoError('errors.pick.unsupportedFormat');
   }
   const size = asset.fileSize ?? asset.file?.size;
   if (size !== undefined && size > MAX_UPLOAD_BYTES) {
-    throw new PickPhotoError('This photo is larger than 25 MB.');
+    throw new PickPhotoError('errors.pick.tooLarge');
   }
   const name = asset.fileName ?? `photo.${ACCEPTED_TYPES[type]}`;
   if (Platform.OS === 'web') {
     if (!asset.file) {
-      throw new PickPhotoError('Could not read the selected file.');
+      throw new PickPhotoError('errors.pick.unreadable');
     }
     return { file: asset.file, name };
   }
