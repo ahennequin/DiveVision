@@ -84,6 +84,9 @@ const fr: Translation = {
   },
   photo: {
     title: 'Photo',
+    previous: 'Photo précédente',
+    next: 'Photo suivante',
+    position: 'Photo {{position}} sur {{total}}',
     notFound: "Cette photo n'existe pas",
     back: 'Retour à mes photos',
     waiting: "En attente d'amélioration…",

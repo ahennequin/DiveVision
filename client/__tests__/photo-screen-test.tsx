@@ -15,6 +15,9 @@ jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter
 jest.mock('@/lib/api', () => ({ getApi: () => mockApi }));
 jest.mock('@/lib/auth', () => ({ useUserId: () => require('@/test-utils/fakeSupabase').USER_ID }));
 jest.mock('@/lib/usePhoto', () => ({ usePhoto: jest.fn() }));
+jest.mock('@/lib/useMyPhotos', () => ({
+  useMyPhotos: () => ({ photos: [], hasMore: false, loading: false, loadMore: jest.fn() }),
+}));
 const mockSaver = {
   canDownload: true,
   canShare: true,

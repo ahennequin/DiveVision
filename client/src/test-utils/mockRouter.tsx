@@ -1,6 +1,6 @@
 /** A stand-in for `expo-router` in screen tests: `jest.mock('expo-router', () => mockExpoRouter)`. */
-import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import type { ReactNode } from "react";
+import { Text } from "react-native";
 
 export const mockRouter = {
   push: jest.fn(),
@@ -28,5 +28,11 @@ export const mockExpoRouter = {
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockSearchParams,
   useIsFocused: () => mockFocus.focused,
+  // Renders what the screen puts in the top bar, so tests can see and press it.
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => (
+      <>{options?.headerRight?.()}</>
+    ),
+  },
   Link: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
 };

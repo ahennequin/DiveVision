@@ -20,7 +20,9 @@ export default function SignedInLayout() {
             title={typeof options.title === 'string' ? options.title : undefined}
             onBack={back ? navigation.goBack : undefined}
             trailing={
-              back ? undefined : (
+              back ? (
+                options.headerRight?.({ canGoBack: true })
+              ) : (
                 <IconButton
                   icon={CircleUser}
                   label={t('gallery.account')}
