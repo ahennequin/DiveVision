@@ -12,8 +12,8 @@ when it speaks the chosen language (so a US-English device keeps month-first dat
 language's default locale (`en-GB`, `fr-FR`).
 
 The API's `detail` sentences are English and not meant for display, so the client never shows
-them. `ApiError` carries only the HTTP status and the machine-readable `code` (set on 429s
-today); `describeError` picks client-written text by `code`, then status, and a generic line
+them. `ApiError` carries only the HTTP status, the machine-readable `code` (set on 429s
+today) and a refused upload's `Retry-After`; `describeError` picks client-written text by `code`, then status, and a generic line
 otherwise. A new server error therefore needs a `code` and a line in each language to be
 specific. Supabase auth failures are mapped the same way from their `code`.
 
