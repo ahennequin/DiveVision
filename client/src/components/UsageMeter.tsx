@@ -47,6 +47,11 @@ export function UsageMeter({ label, used, limit, caption }: Props) {
         accessibilityRole="progressbar"
         accessibilityLabel={label}
         accessibilityValue={{ min: 0, max: limit, now: Math.min(used, limit) }}
+        // react-native-web ignores `accessibilityValue`; without these the web build never
+        // exposes the count.
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={Math.min(used, limit)}
         style={styles.track}>
         <View
           style={[

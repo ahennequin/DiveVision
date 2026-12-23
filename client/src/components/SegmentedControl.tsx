@@ -81,6 +81,9 @@ function Item<T extends string>({
       accessibilityRole="radio"
       accessibilityLabel={segment.label}
       accessibilityState={{ checked: selected }}
+      // react-native-web ignores `accessibilityState`; without this the web build never
+      // exposes which segment is selected.
+      aria-checked={selected}
       onPress={onPress}
       {...focusProps}
       style={[styles.segment, selected ? styles.selected : null, ringStyle]}>
