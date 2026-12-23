@@ -1,6 +1,8 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { AuthFailure } from '@/i18n/errors';
+
 import { getSupabase } from './supabase';
 
 type AuthState = { session: Session | null; loading: boolean };
@@ -53,14 +55,14 @@ export type SignUpResult = 'signed-in' | 'confirm-email';
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await getSupabase().auth.signInWithPassword({ email, password });
   if (error) {
-    throw new Error(error.message);
+    throw new AuthFailure(error.code);
   }
 }
 
 export async function signUp(email: string, password: string): Promise<SignUpResult> {
   const { data, error } = await getSupabase().auth.signUp({ email, password });
   if (error) {
-    throw new Error(error.message);
+    throw new AuthFailure(error.code);
   }
   return data.session ? 'signed-in' : 'confirm-email';
 }

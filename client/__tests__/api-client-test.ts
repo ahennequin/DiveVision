@@ -41,10 +41,21 @@ describe('createApiClient', () => {
     expect(await sent.text()).toBe('jpeg bytes');
   });
 
-  it("surfaces the API's error detail", async () => {
+  it('reports the status and machine-readable code, not the server sentence', async () => {
+    const { api } = setup({
+      status: 429,
+      body: { detail: 'You have reached the limit', code: 'daily_upload_limit_reached' },
+    });
+    const upload = api.uploadPhoto(new Blob(['x']), 'big.jpg');
+    const error = await upload.catch((e: unknown) => e);
+    expect(error).toEqual(new ApiError(429, 'daily_upload_limit_reached'));
+    expect((error as Error).message).not.toContain('You have reached');
+  });
+
+  it('reports a status alone when the body has no code', async () => {
     const { api } = setup({ status: 413, body: { detail: 'Image is too large' } });
     const upload = api.uploadPhoto(new Blob(['x']), 'big.jpg');
-    await expect(upload).rejects.toEqual(new ApiError(413, 'Image is too large'));
+    await expect(upload).rejects.toMatchObject({ status: 413, code: undefined });
   });
 
   it('never calls the API when signed out', async () => {
@@ -63,7 +74,7 @@ describe('createApiClient', () => {
 
   it('reports a photo that is gone', async () => {
     const { api } = setup({ status: 404, body: { detail: 'Photo not found' } });
-    await expect(api.deletePhoto(PHOTO_ID)).rejects.toEqual(new ApiError(404, 'Photo not found'));
+    await expect(api.deletePhoto(PHOTO_ID)).rejects.toEqual(new ApiError(404));
   });
 
   it('deletes the account', async () => {

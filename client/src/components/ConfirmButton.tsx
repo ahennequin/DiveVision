@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, colors } from './ui';
@@ -17,6 +18,7 @@ type Props = {
  * web and native (no blocking browser dialog or platform alert).
  */
 export function ConfirmButton({ label, prompt, confirmLabel, onConfirm, busy }: Props) {
+  const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
 
   if (!asking) {
@@ -26,7 +28,7 @@ export function ConfirmButton({ label, prompt, confirmLabel, onConfirm, busy }: 
     <View style={styles.box}>
       <Text style={styles.prompt}>{prompt}</Text>
       <View style={styles.row}>
-        <Button label="Cancel" variant="secondary" disabled={busy} onPress={() => setAsking(false)} />
+        <Button label={t('common.cancel')} variant="secondary" disabled={busy} onPress={() => setAsking(false)} />
         <Button label={confirmLabel} variant="danger" busy={busy} onPress={onConfirm} />
       </View>
     </View>

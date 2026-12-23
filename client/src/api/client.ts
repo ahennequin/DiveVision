@@ -8,11 +8,15 @@ export type PhotoCreated = components['schemas']['PhotoCreated'];
 export type UploadFile = Blob | { uri: string; name: string; type: string };
 
 export class ApiError extends Error {
+  /**
+   * `status` and the server's machine-readable `code` (when it sends one) pick the text the
+   * User sees (`describeError`); the server's own sentence is never shown.
+   */
   constructor(
     readonly status: number,
-    message: string,
+    readonly code?: string,
   ) {
-    super(message);
+    super(`API request failed (${status}${code ? `, ${code}` : ''})`);
     this.name = 'ApiError';
   }
 }
@@ -24,15 +28,9 @@ type ApiClientOptions = {
   fetch?: typeof fetch;
 };
 
-function errorMessage(status: number, body: unknown): string {
-  const detail = (body as { detail?: unknown } | undefined)?.detail;
-  if (typeof detail === 'string') {
-    return detail;
-  }
-  if (status === 401) {
-    return 'Your session has expired. Please sign in again.';
-  }
-  return `Request failed (${status})`;
+function errorCode(body: unknown): string | undefined {
+  const code = (body as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 /**
@@ -48,7 +46,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: A
     async onRequest({ request }) {
       const token = await getAccessToken();
       if (token === null) {
-        throw new ApiError(401, 'You are signed out.');
+        throw new ApiError(401);
       }
       request.headers.set('Authorization', `Bearer ${token}`);
       return request;
@@ -71,7 +69,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: A
         },
       });
       if (data === undefined) {
-        throw new ApiError(response.status, errorMessage(response.status, error));
+        throw new ApiError(response.status, errorCode(error));
       }
       return data;
     },
@@ -81,7 +79,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: A
         params: { path: { photo_id: photoId } },
       });
       if (!response.ok) {
-        throw new ApiError(response.status, errorMessage(response.status, error));
+        throw new ApiError(response.status, errorCode(error));
       }
     },
 
@@ -89,7 +87,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: fetchImpl }: A
     async deleteAccount(): Promise<void> {
       const { error, response } = await client.DELETE('/account/');
       if (!response.ok) {
-        throw new ApiError(response.status, errorMessage(response.status, error));
+        throw new ApiError(response.status, errorCode(error));
       }
     },
   };

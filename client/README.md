@@ -30,6 +30,13 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
   `pending` at once), `DELETE /photos/{id}/`, `DELETE /account/`, each with
   `Authorization: Bearer <Supabase access token>`.
 
+## Languages
+
+The interface is English and French (`src/i18n/`; see `docs/adr/0006-client-translations-and-error-text.md`).
+The first visit follows the device language, the picker (signed-out footer, Account screen)
+overrides it and is remembered on the device. To add a language: copy `en.ts`, translate it, and
+add one entry to `languages.ts`. Never show a server sentence: errors go through `describeError`.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. The client holds only public values — the Supabase URL, the

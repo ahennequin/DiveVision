@@ -68,7 +68,7 @@ it('uploads a picked photo through the API and opens it', async () => {
 
 it('explains a rejected photo', async () => {
   jest.mocked(pickPhoto).mockRejectedValueOnce(
-    new PickPhotoError('Only JPEG and PNG photos are supported.'),
+    new PickPhotoError('errors.pick.unsupportedFormat'),
   );
   await render(<GalleryScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Upload a photo' }));

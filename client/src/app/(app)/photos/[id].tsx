@@ -1,11 +1,13 @@
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BeforeAfter } from '@/components/BeforeAfter';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Centered, ErrorMessage, colors } from '@/components/ui';
+import { useLocale } from '@/i18n/useLanguage';
 import { getApi } from '@/lib/api';
 import { useUserId } from '@/lib/auth';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
@@ -13,12 +15,14 @@ import { isInProgress } from '@/lib/photos';
 import { usePhoto } from '@/lib/usePhoto';
 
 export default function PhotoScreen() {
+  const { t } = useTranslation();
+  const { formatDateTime } = useLocale();
   const { id } = useLocalSearchParams<{ id: string }>();
   const userId = useUserId();
   const router = useRouter();
   const { photo, images, loading, notFound, error } = usePhoto(userId, id);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
 
   const deletePhoto = async () => {
     setDeleting(true);
@@ -32,7 +36,7 @@ export default function PhotoScreen() {
         router.replace('/');
       }
     } catch (e) {
-      setDeleteError((e as Error).message);
+      setDeleteError(e);
       setDeleting(false);
     }
   };
@@ -47,10 +51,10 @@ export default function PhotoScreen() {
   if (notFound || photo === null) {
     return (
       <Centered>
-        <ErrorMessage message={error} />
-        {error ? null : <Text style={styles.text}>This photo does not exist.</Text>}
+        <ErrorMessage error={error} />
+        {error ? null : <Text style={styles.text}>{t('photo.notFound')}</Text>}
         <Link href="/" style={styles.link}>
-          Back to my photos
+          {t('photo.back')}
         </Link>
       </Centered>
     );
@@ -60,7 +64,7 @@ export default function PhotoScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <StatusBadge status={photo.status} />
-        <Text style={styles.muted}>{new Date(photo.created_at).toLocaleString()}</Text>
+        <Text style={styles.muted}>{formatDateTime(photo.created_at)}</Text>
       </View>
 
       {photo.status === 'completed' && images.original && images.enhanced ? (
@@ -79,23 +83,21 @@ export default function PhotoScreen() {
             <View style={styles.row}>
               <ActivityIndicator color={colors.primary} />
               <Text style={styles.text}>
-                {photo.status === 'pending' ? 'Waiting to be enhanced…' : 'Enhancing your photo…'}
+                {photo.status === 'pending' ? t('photo.waiting') : t('photo.enhancing')}
               </Text>
             </View>
           ) : null}
           {photo.status === 'failed' ? (
-            <Text style={styles.text}>
-              Enhancement failed. Delete this photo and upload it again to retry.
-            </Text>
+            <Text style={styles.text}>{t('photo.failed')}</Text>
           ) : null}
         </View>
       )}
 
-      <ErrorMessage message={error ?? deleteError} />
+      <ErrorMessage error={error ?? deleteError} />
       <ConfirmButton
-        label="Delete photo"
-        prompt="Delete this photo and its enhanced version? This cannot be undone."
-        confirmLabel="Delete"
+        label={t('photo.delete')}
+        prompt={t('photo.deletePrompt')}
+        confirmLabel={t('photo.deleteConfirm')}
         onConfirm={deletePhoto}
         busy={deleting}
       />

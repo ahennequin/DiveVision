@@ -15,7 +15,7 @@ type MyPhotos = {
   photos: Photo[];
   thumbnails: Record<string, string>;
   loading: boolean;
-  error: string | null;
+  error: Error | null;
   hasMore: boolean;
   loadMore: () => void;
   refresh: () => void;
@@ -26,7 +26,7 @@ export function useMyPhotos(userId: string): MyPhotos {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const shown = useRef<Photo[]>([]);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -55,7 +55,7 @@ export function useMyPhotos(userId: string): MyPhotos {
     queue.current = queue.current
       .then(() => (isCurrent() ? run(isCurrent) : undefined))
       .catch((e: Error) => {
-        if (isCurrent()) setError(e.message);
+        if (isCurrent()) setError(e);
       })
       .finally(() => {
         queued.current -= 1;

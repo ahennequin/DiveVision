@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, ErrorMessage, colors } from '@/components/ui';
+import { SignedOutFooter } from '@/components/SignedOutFooter';
+import { AppError } from '@/i18n/errors';
 import { signIn, signUp } from '@/lib/auth';
 
 type Mode = 'sign-in' | 'sign-up';
@@ -11,14 +14,15 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { t } = useTranslation();
+  const [error, setError] = useState<unknown>(null);
+  const [confirmEmail, setConfirmEmail] = useState(false);
 
   const submit = async () => {
     setError(null);
-    setNotice(null);
+    setConfirmEmail(false);
     if (!email.trim() || !password) {
-      setError('Enter your email and password.');
+      setError(new AppError('errors.signIn.missingFields'));
       return;
     }
     setBusy(true);
@@ -26,12 +30,12 @@ export default function SignInScreen() {
       if (mode === 'sign-in') {
         await signIn(email.trim(), password);
       } else if ((await signUp(email.trim(), password)) === 'confirm-email') {
-        setNotice('Check your inbox to confirm your email, then sign in.');
+        setConfirmEmail(true);
         setMode('sign-in');
       }
       // Once signed in, the root layout swaps this screen for the gallery.
     } catch (e) {
-      setError((e as Error).message);
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -40,7 +44,7 @@ export default function SignInScreen() {
   const switchMode = () => {
     setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
     setError(null);
-    setNotice(null);
+    setConfirmEmail(false);
   };
 
   return (
@@ -48,11 +52,11 @@ export default function SignInScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.screen}>
       <View style={styles.card}>
-        <Text style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create an account'}</Text>
-        <Text style={styles.subtitle}>Enhance your underwater photos.</Text>
+        <Text style={styles.title}>{mode === 'sign-in' ? t('signIn.signInTitle') : t('signIn.signUpTitle')}</Text>
+        <Text style={styles.subtitle}>{t('signIn.subtitle')}</Text>
         <TextInput
-          accessibilityLabel="Email"
-          placeholder="Email"
+          accessibilityLabel={t('signIn.email')}
+          placeholder={t('signIn.email')}
           autoCapitalize="none"
           autoComplete="email"
           inputMode="email"
@@ -61,8 +65,8 @@ export default function SignInScreen() {
           style={styles.input}
         />
         <TextInput
-          accessibilityLabel="Password"
-          placeholder="Password"
+          accessibilityLabel={t('signIn.password')}
+          placeholder={t('signIn.password')}
           autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
           secureTextEntry
           value={password}
@@ -70,20 +74,21 @@ export default function SignInScreen() {
           onSubmitEditing={submit}
           style={styles.input}
         />
-        <ErrorMessage message={error} />
-        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        <ErrorMessage error={error} />
+        {confirmEmail ? <Text style={styles.notice}>{t('signIn.confirmEmail')}</Text> : null}
         <Button
-          label={mode === 'sign-in' ? 'Sign in' : 'Sign up'}
+          label={mode === 'sign-in' ? t('signIn.signInButton') : t('signIn.signUpButton')}
           onPress={submit}
           busy={busy}
         />
         <Button
-          label={mode === 'sign-in' ? 'New here? Create an account' : 'Have an account? Sign in'}
+          label={mode === 'sign-in' ? t('signIn.toSignUp') : t('signIn.toSignIn')}
           variant="secondary"
           onPress={switchMode}
           disabled={busy}
         />
       </View>
+      <SignedOutFooter />
     </KeyboardAvoidingView>
   );
 }
