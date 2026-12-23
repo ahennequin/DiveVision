@@ -11,8 +11,12 @@ export const mockRouter = {
 
 export const mockSearchParams: Record<string, string> = {};
 
+/** Whether the screen under test is the one shown; set `focused` to false to hide it. */
+export const mockFocus = { focused: true };
+
 export const mockExpoRouter = {
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockSearchParams,
+  useIsFocused: () => mockFocus.focused,
   Link: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
 };

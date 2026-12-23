@@ -10,7 +10,7 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | Route          | File                          | What it does                                                          |
 | -------------- | ----------------------------- | --------------------------------------------------------------------- |
 | `/sign-in`     | `src/app/sign-in.tsx`         | Sign in or sign up (email + password, Supabase Auth). Sign-up is open. |
-| `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload a photo.          |
+| `/`            | `src/app/(app)/index.tsx`     | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete. |
 | `/account`     | `src/app/(app)/account.tsx`   | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
 
@@ -31,6 +31,11 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
   `Authorization: Bearer <Supabase access token>`. `GET /quota/` feeds the gallery's near-limit
   line (from 80 % of either limit) and, with a 429's `code` and `Retry-After`, the limit notice
   that disables Upload (`src/lib/useUploadLimit.ts`); if it fails the gallery stays quiet.
+- **Bulk upload** (`src/lib/useBulkUpload.ts`): the picker takes several files, each validated and
+  sent on its own, one after another, as its own tile; one file refused for format, size or a
+  failed request does not stop the rest. A limit refusal (429) stops the batch: nothing more is
+  sent and the limit banner counts the photos not uploaded. Cancel stops after the photo being
+  sent. On the web, files dropped anywhere on the gallery go the same way (`useFileDrop`).
 
 ## Languages
 

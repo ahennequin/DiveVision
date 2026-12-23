@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import GalleryScreen from '@/app/(app)/index';
 import { ApiError } from '@/api/client';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
-import { PickPhotoError, pickPhoto } from '@/lib/pickPhoto';
+import { PickPhotoError, pickPhotos, type PickResult } from '@/lib/pickPhoto';
 import type { Photo } from '@/lib/photos';
 import { flat } from '@/test-utils/renderThemed';
 import { useMyPhotos } from '@/lib/useMyPhotos';
@@ -32,7 +32,7 @@ jest.mock('@/lib/auth', () => ({ useUserId: () => require('@/test-utils/fakeSupa
 jest.mock('@/lib/useMyPhotos', () => ({ useMyPhotos: jest.fn() }));
 jest.mock('@/lib/pickPhoto', () => ({
   ...jest.requireActual('@/lib/pickPhoto'),
-  pickPhoto: jest.fn(),
+  pickPhotos: jest.fn(),
 }));
 
 const photos = [
@@ -145,11 +145,11 @@ it('opens a photo', async () => {
 
 it('uploads a picked photo through the API and opens it', async () => {
   const file = new Blob(['x'], { type: 'image/jpeg' });
-  jest.mocked(pickPhoto).mockResolvedValueOnce({ file, name: 'reef.jpg' });
+  jest.mocked(pickPhotos).mockResolvedValueOnce([{ photo: { file, name: 'reef.jpg' } }]);
   mockApi.uploadPhoto.mockResolvedValueOnce({ id: 'new-id', status: 'pending' });
 
   await render(<GalleryScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Upload a photo' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload' }));
 
   expect(mockApi.uploadPhoto).toHaveBeenCalledWith(file, 'reef.jpg');
   expect(mockRouter.push).toHaveBeenCalledWith({
@@ -159,11 +159,11 @@ it('uploads a picked photo through the API and opens it', async () => {
 });
 
 it('explains a rejected photo', async () => {
-  jest.mocked(pickPhoto).mockRejectedValueOnce(
-    new PickPhotoError('errors.pick.unsupportedFormat'),
-  );
+  jest
+    .mocked(pickPhotos)
+    .mockResolvedValueOnce([{ error: new PickPhotoError('errors.pick.unsupportedFormat') }]);
   await render(<GalleryScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Upload a photo' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Upload' }));
   expect(await screen.findByText('Only JPEG and PNG photos are supported.')).toBeOnTheScreen();
   expect(mockApi.uploadPhoto).not.toHaveBeenCalled();
 });
@@ -177,17 +177,17 @@ it('invites a first upload when empty, with the demo before/after and its own up
   expect(screen.getAllByRole('button', { name: /^Upload/ })).toHaveLength(1);
 
   const file = new Blob(['x'], { type: 'image/jpeg' });
-  jest.mocked(pickPhoto).mockResolvedValueOnce({ file, name: 'first.jpg' });
+  jest.mocked(pickPhotos).mockResolvedValueOnce([{ photo: { file, name: 'first.jpg' } }]);
   mockApi.uploadPhoto.mockResolvedValueOnce({ id: 'new-id', status: 'pending' });
   await fireEvent.press(screen.getByRole('button', { name: 'Upload your first photo' }));
   expect(mockApi.uploadPhoto).toHaveBeenCalledWith(file, 'first.jpg');
 });
 
 describe('upload limits', () => {
-  const uploadButton = () => screen.getByRole('button', { name: 'Upload a photo' });
+  const uploadButton = () => screen.getByRole('button', { name: 'Upload' });
   const pick = () => {
     const file = new Blob(['x'], { type: 'image/jpeg' });
-    jest.mocked(pickPhoto).mockResolvedValueOnce({ file, name: 'reef.jpg' });
+    jest.mocked(pickPhotos).mockResolvedValueOnce([{ photo: { file, name: 'reef.jpg' } }]);
   };
 
   afterEach(() => {
@@ -197,7 +197,7 @@ describe('upload limits', () => {
   it('shows nothing below 80 % of either limit', async () => {
     mockApi.getQuota.mockResolvedValue(quota({ photos_stored: 39, uploads_today: 7 }));
     await render(<GalleryScreen />);
-    expect(await screen.findByRole('button', { name: 'Upload a photo' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Upload' })).toBeEnabled();
     expect(screen.queryByText(/You have (stored|uploaded)/)).toBeNull();
   });
 
@@ -283,5 +283,205 @@ describe('upload limits', () => {
     await render(<GalleryScreen />);
     expect(await screen.findByText('Daily upload limit reached')).toBeOnTheScreen();
     expect(uploadButton()).toBeDisabled();
+  });
+});
+
+describe('bulk upload', () => {
+  const photo = (n: number): PickResult => ({
+    photo: { file: new Blob([`${n}`], { type: 'image/jpeg' }), name: `reef-${n}.jpg` },
+  });
+  const several = (count: number) => Array.from({ length: count }, (_, i) => photo(i + 1));
+  const upload = () => fireEvent.press(screen.getByRole('button', { name: 'Upload' }));
+  // The press resolves once the whole batch has been sent; tests that hold a send open do not wait.
+  const startUpload = () =>
+    act(async () => {
+      void upload();
+    });
+  const created = (n: number) => ({ id: `new-${n}`, status: 'pending' });
+
+  it('says that one photo or several can be uploaded', async () => {
+    await render(<GalleryScreen />);
+    expect(screen.getByText('One photo or several at once')).toBeOnTheScreen();
+  });
+
+  it('uploads every picked photo one after another and stays in the gallery', async () => {
+    const results = several(3);
+    jest.mocked(pickPhotos).mockResolvedValueOnce(results);
+    let sending = 0;
+    let overlapped = false;
+    mockApi.uploadPhoto.mockImplementation(async () => {
+      sending += 1;
+      overlapped ||= sending > 1;
+      await Promise.resolve();
+      sending -= 1;
+      return created(mockApi.uploadPhoto.mock.calls.length);
+    });
+    await render(<GalleryScreen />);
+    await upload();
+    await act(async () => {});
+
+    expect(mockApi.uploadPhoto.mock.calls.map((call) => call[1])).toEqual([
+      'reef-1.jpg',
+      'reef-2.jpg',
+      'reef-3.jpg',
+    ]);
+    expect(overlapped).toBe(false);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Each photo re-reads the gallery, and the usage.
+    expect(jest.mocked(useMyPhotos).mock.results[0].value.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows each photo as its own tile with a ring while it is sent, and its progress', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(3));
+    const sends: ((value: unknown) => void)[] = [];
+    mockApi.uploadPhoto.mockImplementation(() => new Promise((resolve) => sends.push(resolve)));
+    await render(<GalleryScreen />);
+    await startUpload();
+
+    expect(await screen.findByText('Uploading 1 of 3')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Uploading photo 1 of 3')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Photo 2 of 3, waiting to upload')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Photo 3 of 3, waiting to upload')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('upload-ring')).toHaveLength(1);
+
+    await act(async () => sends[0](created(1)));
+    expect(await screen.findByText('Uploading 2 of 3')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Uploading photo 1 of 3')).toBeNull();
+    await act(async () => sends[1](created(2)));
+    await act(async () => sends[2](created(3)));
+    expect(screen.queryByText(/^Uploading \d of 3$/)).toBeNull();
+    expect(screen.queryByTestId('upload-ring')).toBeNull();
+  });
+
+  it('stops at a limit and says how many photos were not uploaded', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(5));
+    mockApi.uploadPhoto
+      .mockResolvedValueOnce(created(1))
+      .mockResolvedValueOnce(created(2))
+      .mockRejectedValueOnce(new ApiError(429, 'daily_upload_limit_reached', 3600));
+    mockApi.getQuota.mockResolvedValueOnce(quota()).mockResolvedValue(quota({ uploads_today: 10 }));
+    await render(<GalleryScreen />);
+    await upload();
+
+    expect(await screen.findByText('Daily upload limit reached')).toBeOnTheScreen();
+    expect(screen.getByText(/3 photos were not uploaded\. Uploads reopen/)).toBeOnTheScreen();
+    // The third was refused; the fourth and fifth were never sent.
+    expect(mockApi.uploadPhoto).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    expect(screen.queryByText(/Uploading \d of 5/)).toBeNull();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('counts a single refused photo at the photo limit', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(2));
+    mockApi.uploadPhoto
+      .mockResolvedValueOnce(created(1))
+      .mockRejectedValueOnce(new ApiError(429, 'photo_limit_reached'));
+    mockApi.getQuota.mockResolvedValueOnce(quota()).mockResolvedValue(quota({ photos_stored: 50 }));
+    await render(<GalleryScreen />);
+    await upload();
+    expect(await screen.findByText('Photo limit reached')).toBeOnTheScreen();
+    expect(screen.getByText(/^1 photo was not uploaded\. Delete a photo/)).toBeOnTheScreen();
+  });
+
+  it('does not let one invalid photo stop the others', async () => {
+    const results: PickResult[] = [
+      photo(1),
+      { error: new PickPhotoError('errors.pick.unsupportedFormat') },
+      photo(3),
+    ];
+    jest.mocked(pickPhotos).mockResolvedValueOnce(results);
+    mockApi.uploadPhoto.mockResolvedValueOnce(created(1)).mockResolvedValueOnce(created(3));
+    await render(<GalleryScreen />);
+    await upload();
+
+    expect(await screen.findByText('Only JPEG and PNG photos are supported.')).toBeOnTheScreen();
+    expect(mockApi.uploadPhoto.mock.calls.map((call) => call[1])).toEqual([
+      'reef-1.jpg',
+      'reef-3.jpg',
+    ]);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('counts several refused photos instead of listing each reason', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce([
+      { error: new PickPhotoError('errors.pick.unsupportedFormat') },
+      photo(2),
+      { error: new PickPhotoError('errors.pick.tooLarge') },
+    ]);
+    mockApi.uploadPhoto.mockResolvedValueOnce(created(2));
+    await render(<GalleryScreen />);
+    await upload();
+    expect(await screen.findByText('2 photos were not uploaded.')).toBeOnTheScreen();
+  });
+
+  it('keeps sending after a failed upload that is not a limit', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(3));
+    mockApi.uploadPhoto
+      .mockResolvedValueOnce(created(1))
+      .mockRejectedValueOnce(new ApiError(502))
+      .mockResolvedValueOnce(created(3));
+    await render(<GalleryScreen />);
+    await upload();
+    expect(await screen.findByText(/could not complete that/)).toBeOnTheScreen();
+    expect(mockApi.uploadPhoto).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops sending when the User cancels, after the photo being sent', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(4));
+    const sends: ((value: unknown) => void)[] = [];
+    mockApi.uploadPhoto.mockImplementation(() => new Promise((resolve) => sends.push(resolve)));
+    await render(<GalleryScreen />);
+    await startUpload();
+    await screen.findByText('Uploading 1 of 4');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => sends[0](created(1)));
+
+    expect(mockApi.uploadPhoto).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Uploading \d of 4/)).toBeNull();
+    expect(screen.queryByLabelText(/waiting to upload/)).toBeNull();
+    // Cancelling is the User's choice: no limit banner, no error.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
+  it('still opens the Photo screen after a single photo', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(several(1));
+    mockApi.uploadPhoto.mockResolvedValueOnce(created(1));
+    await render(<GalleryScreen />);
+    await upload();
+    await act(async () => {});
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/photos/[id]',
+      params: { id: 'new-1' },
+    });
+  });
+
+  it('forgets the last batch\'s refused photos when the picker is opened again', async () => {
+    jest
+      .mocked(pickPhotos)
+      .mockResolvedValueOnce([
+        { error: new PickPhotoError('errors.pick.unsupportedFormat') },
+        photo(2),
+        { error: new PickPhotoError('errors.pick.tooLarge') },
+      ])
+      .mockResolvedValueOnce(null);
+    mockApi.uploadPhoto.mockResolvedValueOnce(created(2));
+    await render(<GalleryScreen />);
+    await upload();
+    expect(await screen.findByText('2 photos were not uploaded.')).toBeOnTheScreen();
+
+    await upload();
+    expect(screen.queryByText('2 photos were not uploaded.')).toBeNull();
+  });
+
+  it('does nothing when the picker is cancelled', async () => {
+    jest.mocked(pickPhotos).mockResolvedValueOnce(null);
+    await render(<GalleryScreen />);
+    await upload();
+    expect(mockApi.uploadPhoto).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
   });
 });

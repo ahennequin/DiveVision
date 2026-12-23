@@ -1,6 +1,6 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
-import { toUpload } from '@/lib/pickPhoto';
+import { PickPhotoError, assetFromFile, toResults, toUpload } from '@/lib/pickPhoto';
 
 const asset = (overrides: Partial<ImagePickerAsset>): ImagePickerAsset => ({
   uri: 'file:///photos/reef.jpg',
@@ -37,4 +37,28 @@ it('rejects photos over the API upload limit of 25 MiB', () => {
   expect(() => toUpload(asset({ fileSize: 25 * 1024 * 1024 + 1 }))).toThrow(
     'errors.pick.tooLarge',
   );
+});
+
+it('validates each picked file on its own', () => {
+  const results = toResults([
+    asset({ fileName: 'a.jpg' }),
+    asset({ mimeType: 'image/heic' }),
+    asset({ fileSize: 25 * 1024 * 1024 + 1 }),
+    asset({ fileName: 'd.jpg' }),
+  ]);
+  expect(results.map((r) => ('photo' in r ? r.photo.name : r.error.i18nKey))).toEqual([
+    'a.jpg',
+    'errors.pick.unsupportedFormat',
+    'errors.pick.tooLarge',
+    'd.jpg',
+  ]);
+  expect('error' in results[1] && results[1].error).toBeInstanceOf(PickPhotoError);
+});
+
+it('turns a dropped file into an asset the same checks apply to', () => {
+  const file = new File(['x'], 'reef.png', { type: 'image/png' });
+  const asset = assetFromFile(file);
+  expect(asset).toMatchObject({ fileName: 'reef.png', mimeType: 'image/png', fileSize: 1, file });
+  const gif = assetFromFile(new File(['x'], 'a.gif', { type: 'image/gif' }));
+  expect(() => toUpload(gif)).toThrow('errors.pick.unsupportedFormat');
 });
