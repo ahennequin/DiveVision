@@ -5,6 +5,7 @@ import SignInScreen from '@/app/sign-in';
 import { LanguagePicker } from '@/components/LanguagePicker';
 import { setLanguage } from '@/i18n';
 
+jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter);
 jest.mock('@/lib/auth', () => ({
   signIn: jest.fn(),
   signUp: jest.fn(),

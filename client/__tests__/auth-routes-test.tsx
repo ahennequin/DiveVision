@@ -1,0 +1,41 @@
+import { render, screen } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
+
+import { RootNavigator } from '@/app/_layout';
+import { useSession } from '@/lib/auth';
+
+/*
+ * The root navigator's guards: signed-out Users get `/sign-in` and `/sign-up` and never the
+ * gallery; a signed-in User is redirected away from both (they are not in the stack at all).
+ */
+
+jest.mock('expo-router', () => {
+  const { Text } = require('react-native');
+  const Stack = ({ children }: { children: ReactNode }) => children;
+  Stack.Protected = ({ guard, children }: { guard: boolean; children: ReactNode }) =>
+    guard ? children : null;
+  Stack.Screen = ({ name }: { name: string }) => <Text>{`screen:${name}`}</Text>;
+  return { Stack };
+});
+jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
+jest.mock('@/lib/errorReporting', () => ({
+  applyAccountChoice: jest.fn(() => () => {}),
+  initErrorReporting: jest.fn(),
+}));
+jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(() => Promise.resolve()), hide: jest.fn() }));
+
+it('offers both auth routes to a signed-out User, and not the gallery', async () => {
+  jest.mocked(useSession).mockReturnValue({ session: null, loading: false });
+  await render(<RootNavigator />);
+  expect(screen.getByText('screen:sign-in')).toBeOnTheScreen();
+  expect(screen.getByText('screen:sign-up')).toBeOnTheScreen();
+  expect(screen.queryByText('screen:(app)')).toBeNull();
+});
+
+it('redirects a signed-in User away from both auth routes', async () => {
+  jest.mocked(useSession).mockReturnValue({ session: { user: { id: 'u' } } as never, loading: false });
+  await render(<RootNavigator />);
+  expect(screen.queryByText('screen:sign-in')).toBeNull();
+  expect(screen.queryByText('screen:sign-up')).toBeNull();
+  expect(screen.getByText('screen:(app)')).toBeOnTheScreen();
+});

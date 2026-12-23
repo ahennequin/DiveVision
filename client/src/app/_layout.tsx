@@ -63,7 +63,7 @@ function ThemedRoot() {
   );
 }
 
-function RootNavigator() {
+export function RootNavigator() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const { session, loading } = useSession();
@@ -87,8 +87,10 @@ function RootNavigator() {
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
+      {/* Signed-in Users are sent past both routes, to the gallery. */}
       <Stack.Protected guard={session === null}>
         <Stack.Screen name="sign-in" options={{ title: t('common.appName') }} />
+        <Stack.Screen name="sign-up" options={{ title: t('common.appName') }} />
       </Stack.Protected>
     </Stack>
   );

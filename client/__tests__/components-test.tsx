@@ -268,6 +268,41 @@ describe.each(SCHEMES)('shared components in the %s look', (scheme) => {
   });
 });
 
+// WAI-ARIA checkbox pattern (https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/): Space toggles
+// a focused checkbox. react-native-web only maps Space to presses for button-like roles.
+describe('Checkbox keyboard on the web', () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const spaceDown = (key = ' ') => ({ key, preventDefault: jest.fn() });
+
+  it('Space ticks and unticks the box without scrolling the page', async () => {
+    const onChange = jest.fn();
+    await renderIn('dark', <Checkbox label="I agree" checked={false} onChange={onChange} />);
+    const event = spaceDown();
+    await fireEvent(screen.getByRole('checkbox', { name: 'I agree' }), 'keyDown', event);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(event.preventDefault).toHaveBeenCalled();
+
+    await renderIn('dark', <Checkbox label="Ticked" checked onChange={onChange} />);
+    await fireEvent(screen.getByRole('checkbox', { name: 'Ticked' }), 'keyDown', spaceDown());
+    expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('ignores other keys and a disabled box', async () => {
+    const onChange = jest.fn();
+    await renderIn('dark', <Checkbox label="I agree" checked={false} onChange={onChange} />);
+    await fireEvent(screen.getByRole('checkbox', { name: 'I agree' }), 'keyDown', spaceDown('a'));
+    await renderIn('dark', <Checkbox label="Off" checked={false} onChange={onChange} disabled />);
+    await fireEvent(screen.getByRole('checkbox', { name: 'Off' }), 'keyDown', spaceDown());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('focus ring on the web', () => {
   const original = Platform.OS;
   beforeEach(() => {

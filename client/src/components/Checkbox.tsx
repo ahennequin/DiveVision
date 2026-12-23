@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react-native';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 
 import { useThemedStyles, type StyleMap, type Theme } from '@/theme/ThemeProvider';
 import { borderWidths, radii, sizes, space } from '@/theme/tokens';
@@ -43,14 +43,30 @@ const makeStyles = ({ colors }: Theme) =>
 export function Checkbox({ checked, onChange, label, disabled }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { ringStyle, focusProps } = useFocusRing();
+  // WAI-ARIA checkboxes toggle on Space; react-native-web only maps Space to a press for
+  // button-like roles (Enter still works through `onPress`). preventDefault stops page scroll.
+  const webKeyProps =
+    Platform.OS === 'web'
+      ? {
+          onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+            if (disabled || (event.key !== ' ' && event.key !== 'Spacebar')) return;
+            event.preventDefault();
+            onChange(!checked);
+          },
+        }
+      : null;
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled: !!disabled }}
+      // react-native-web ignores `accessibilityState`; without this the web build never
+      // exposes whether the box is ticked.
+      aria-checked={checked}
       disabled={disabled}
       onPress={() => onChange(!checked)}
       {...focusProps}
+      {...webKeyProps}
       style={[styles.row, ringStyle]}>
       <View style={[styles.box, checked ? styles.boxChecked : null]}>
         {checked ? <Icon icon={Check} size="sm" color="onPrimary" /> : null}

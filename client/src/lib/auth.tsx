@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 
 import { AuthFailure } from '@/i18n/errors';
 
+import { CONSENT_AT_KEY, CONSENT_VERSION_KEY } from './policy';
 import { getSupabase } from './supabase';
 
 type AuthState = { session: Session | null; loading: boolean };
@@ -59,8 +60,22 @@ export async function signIn(email: string, password: string): Promise<void> {
   }
 }
 
-export async function signUp(email: string, password: string): Promise<SignUpResult> {
-  const { data, error } = await getSupabase().auth.signUp({ email, password });
+/** What the User accepted at sign-up: the policy version and when (ISO timestamp). */
+export type Consent = { version: string; acceptedAt: string };
+
+/** Signs up; the consent is stored with the account in its auth metadata. */
+export async function signUp(
+  email: string,
+  password: string,
+  consent: Consent,
+): Promise<SignUpResult> {
+  const { data, error } = await getSupabase().auth.signUp({
+    email,
+    password,
+    options: {
+      data: { [CONSENT_VERSION_KEY]: consent.version, [CONSENT_AT_KEY]: consent.acceptedAt },
+    },
+  });
   if (error) {
     throw new AuthFailure(error.code);
   }

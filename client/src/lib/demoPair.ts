@@ -1,7 +1,7 @@
 import { Asset } from 'expo-asset';
 
 /**
- * The demo before/after pair (empty gallery, later the sign-in welcome panel). One asset
+ * The demo before/after pair (empty gallery, signed-out welcome panel). One asset
  * location: replace `assets/demo/before.jpg` and `after.jpg` to change it.
  * (`Asset` rather than `Image.resolveAssetSource`, which react-native-web does not have.)
  */
