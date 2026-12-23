@@ -1,8 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 
 import { AuthFailure } from '@/i18n/errors';
 
+import { readWebUrl } from './config';
 import { CONSENT_AT_KEY, CONSENT_VERSION_KEY } from './policy';
 import { getSupabase } from './supabase';
 
@@ -74,6 +76,7 @@ export async function signUp(
     password,
     options: {
       data: { [CONSENT_VERSION_KEY]: consent.version, [CONSENT_AT_KEY]: consent.acceptedAt },
+      emailRedirectTo: webUrl('/'),
     },
   });
   if (error) {
@@ -88,4 +91,47 @@ export async function signUp(
  */
 export async function signOut(): Promise<void> {
   await getSupabase().auth.signOut({ scope: 'local' });
+}
+
+/**
+ * Where an emailed link brings the User back: a route of the web app on every platform. Native
+ * builds use `EXPO_PUBLIC_WEB_URL`; without it the link falls back to Supabase's site URL.
+ */
+export function webUrl(path: string): string | undefined {
+  if (Platform.OS === 'web') return `${window.location.origin}${path}`;
+  const origin = readWebUrl();
+  return origin ? `${origin}${path}` : undefined;
+}
+
+/** Sends the confirmation email of an account that has not confirmed it yet. */
+export async function resendConfirmation(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: webUrl('/') },
+  });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
+}
+
+/**
+ * Asks for a password-reset email. Supabase answers the same for an email with no account, so a
+ * success proves nothing about the account and the screen must word it neutrally.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(email, {
+    redirectTo: webUrl('/reset-password'),
+  });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
+}
+
+/** Sets the password of the signed-in User; after a reset link the session is the link's own. */
+export async function updatePassword(password: string): Promise<void> {
+  const { error } = await getSupabase().auth.updateUser({ password });
+  if (error) {
+    throw new AuthFailure(error.code);
+  }
 }

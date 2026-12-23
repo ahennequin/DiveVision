@@ -36,7 +36,33 @@ const fr: Translation = {
     promiseDetail: 'Faites glisser sur la photo pour comparer. Gratuit, sans publicité.',
     toSignUp: 'Nouveau ici ? Créer un compte',
     toSignIn: 'Déjà un compte ? Se connecter',
-    confirmEmail: 'Consultez votre boîte mail pour confirmer votre adresse, puis connectez-vous.',
+    forgotPassword: 'Mot de passe oublié ?',
+    backToSignIn: 'Retour à la connexion',
+    unconfirmedTitle: "Confirmez d'abord votre e-mail",
+    unconfirmedBody: "Ouvrez le lien de l'e-mail qui vous a été envoyé, puis connectez-vous. Vous pouvez le recevoir de nouveau.",
+  },
+  confirmEmail: {
+    title: 'Consultez vos e-mails',
+    body: 'Un lien de confirmation a été envoyé à {{email}}. Ouvrez-le, puis connectez-vous.',
+    resend: "Renvoyer l'e-mail",
+    resendIn: 'Renvoyer dans {{seconds}} s',
+    sentAgain: "L'e-mail a été renvoyé.",
+    useAnother: 'Utiliser une autre adresse',
+  },
+  forgotPassword: {
+    title: 'Mot de passe oublié ?',
+    subtitle: 'Saisissez votre e-mail pour recevoir un lien et en choisir un nouveau.',
+    send: 'Envoyer le lien',
+    sent: 'Si un compte existe pour cette adresse, un lien de réinitialisation est en route.',
+  },
+  resetPassword: {
+    title: 'Nouveau mot de passe',
+    subtitle: 'Choisissez le mot de passe que vous utiliserez désormais.',
+    newPassword: 'Nouveau mot de passe',
+    save: 'Enregistrer et se connecter',
+    expiredTitle: 'Ce lien a expiré',
+    expiredBody: "Un lien de réinitialisation ne sert qu'une fois et pendant une heure. Demandez-en un nouveau.",
+    sendNew: 'En envoyer un nouveau',
   },
   gallery: {
     title: 'Mes photos',
@@ -176,6 +202,13 @@ const fr: Translation = {
       over_request_rate_limit: 'Trop de tentatives. Patientez un instant puis réessayez.',
       over_email_send_rate_limit: 'Trop de tentatives. Patientez un instant puis réessayez.',
       signup_disabled: 'Les inscriptions sont fermées pour le moment.',
+      same_password: 'Choisissez un mot de passe différent de l’actuel.',
+    },
+    forgot: {
+      missingEmail: 'Saisissez votre e-mail.',
+    },
+    reset: {
+      missingPassword: 'Saisissez un nouveau mot de passe.',
     },
     signIn: {
       missingFields: 'Saisissez votre e-mail et votre mot de passe.',
