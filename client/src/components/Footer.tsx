@@ -5,6 +5,7 @@ import { useThemedStyles, type StyleMap } from '@/theme/ThemeProvider';
 import { sizes, space } from '@/theme/tokens';
 
 import { LanguagePicker } from './LanguagePicker';
+import { LegalLinks } from './LegalLinks';
 import { Text } from './Text';
 
 const makeStyles = () =>
@@ -18,16 +19,22 @@ const makeStyles = () =>
     },
   }) satisfies StyleMap;
 
+type Props = {
+  /** Show the language picker (the legal pages carry it in their header instead). */
+  language?: boolean;
+};
+
 /**
- * The footer of the signed-out screens (and later the legal pages): the language picker and the
- * name behind the app. The legal links join it with the legal pages.
+ * The footer of the signed-out screens and the legal pages: the language picker, the links to the
+ * four legal pages and the name behind the app.
  */
-export function Footer() {
+export function Footer({ language = true }: Props) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.footer}>
-      <LanguagePicker />
+      {language ? <LanguagePicker /> : null}
+      <LegalLinks />
       <Text variant="caption" tone="text3">
         {t('footer.project')}
       </Text>

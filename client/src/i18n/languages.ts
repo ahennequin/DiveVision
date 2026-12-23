@@ -3,7 +3,8 @@ import fr from './fr';
 
 /**
  * The interface languages. Adding one is one entry here plus its resource file
- * (a copy of `en.ts`); the pickers, the device-language match and the tests pick it up.
+ * (a copy of `en.ts`) and its legal texts (a copy of `src/legal/en.ts`, listed in
+ * `src/legal/index.ts`); the pickers, the device-language match and the tests pick it up.
  */
 export const LANGUAGES = [
   { code: 'en', flag: '🇬🇧', name: 'English', dateLocale: 'en-GB', translation: en },

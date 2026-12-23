@@ -16,9 +16,11 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 | `/`            | `src/app/(app)/index.tsx`       | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web); on the web, select completed Photos and download their Enhanced Images as one zip (`fflate`). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete; previous/next Photo in gallery order (arrows, swipe, arrow keys). |
 | `/account`     | `src/app/(app)/account.tsx`     | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
+| `/legal/privacy`, `/legal/terms`, `/legal/notice`, `/legal/credits` | `src/app/legal/*.tsx` | Public legal pages (signed in or out), EN and FR, rendered from `src/legal/`. Version and date come from `POLICY_VERSION` in `src/lib/policy.ts`; they stay marked *Draft* (`LEGAL_DRAFT` in `src/legal/index.ts`) until the owner approves the texts. |
 
 `src/app/_layout.tsx` guards the routes with `Stack.Protected`: without a session only
-`/sign-in`, `/sign-up` and `/forgot-password` exist (`/reset-password` is open to both), with one only the `(app)` group does.
+`/sign-in`, `/sign-up` and `/forgot-password` exist (`/reset-password` is open to both), with one only
+the `(app)` group does; the `/legal/*` pages exist in both cases.
 
 ## Data flows
 
@@ -43,8 +45,8 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 ## Languages
 
 The interface is English and French (`src/i18n/`; see `docs/adr/0006-client-translations-and-error-text.md`).
-The first visit follows the device language, the picker (signed-out footer, Account screen)
-overrides it and is remembered on the device. To add a language: copy `en.ts`, translate it, and
+The first visit follows the device language, the picker (signed-out footer, legal pages' header,
+Account screen) overrides it and is remembered on the device. To add a language: copy `en.ts` (and `src/legal/en.ts`), translate them, and
 add one entry to `languages.ts`. Never show a server sentence: errors go through `describeError`.
 
 ## Look and feel
