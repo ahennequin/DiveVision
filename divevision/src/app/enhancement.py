@@ -76,9 +76,7 @@ def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
             # The colour profile says how to read the pixels, which are kept as
             # they are. A non-RGB profile would not fit the RGB output.
             icc_profile = (
-                image.info.get("icc_profile")
-                if image.mode in ("RGB", "RGBA")
-                else None
+                image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
             )
             # Phone photos are often stored sideways with an EXIF orientation
             # tag, and PNGs may carry an alpha channel the 3-channel model rejects.

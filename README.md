@@ -139,7 +139,9 @@ All endpoints except `/healthz`, `/readyz` and `/leaderboard/` need `Authorizati
 the worker then sets the photo's `photos.status` to `completed` (with `processed_path` in the
 `processedimages` bucket, and `thumbnail_path`: a JPEG with a long edge of at most 512 px, without
 EXIF, next to it; null for Photos enhanced before thumbnails existed or whose thumbnail could not
-be stored) or `failed`.
+be stored) or `failed` (with `failure_reason` `unreadable_image` or `internal_error`). While a
+photo is `pending`/`processing`, a `retry_count` above 0 means the server hit a problem and is
+retrying on its own; see `docs/adr/0002-async-enhancement-and-rls-boundary.md`.
 
 The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientation applied),
 without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds
