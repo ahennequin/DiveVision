@@ -100,6 +100,8 @@ describe.each(CODES)('the legal routes in %s, signed out', (code) => {
     expect(screen.getByText(doc.sections[0].heading)).toBeOnTheScreen();
     expect(screen.getByTestId('legal-draft')).toBeOnTheScreen();
     expect(screen.getByText(new RegExp(`${LEGAL_VERSION}`))).toBeOnTheScreen();
+    // The last-updated date always carries its year, even in the current one.
+    expect(screen.getByText(new RegExp(`${LEGAL_VERSION}.*${LEGAL_VERSION.slice(0, 4)}$`))).toBeOnTheScreen();
     // The shared footer links to all four pages.
     for (const p of LEGAL_PAGES) expect(screen.getByTestId(`link:/legal/${p}`)).toBeOnTheScreen();
   });

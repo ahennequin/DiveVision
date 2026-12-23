@@ -14,7 +14,3 @@ export type LegalDocument = {
 /** The four pages, in the order the footer and the Account screen list them. */
 export const LEGAL_PAGES = ['privacy', 'terms', 'notice', 'credits'] as const;
 export type LegalPage = (typeof LEGAL_PAGES)[number];
-
-export function isLegalPage(value: unknown): value is LegalPage {
-  return LEGAL_PAGES.some((page) => page === value);
-}

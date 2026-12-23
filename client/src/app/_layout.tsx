@@ -85,10 +85,6 @@ export function RootNavigator() {
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },
       }}>
-      {/* The legal pages are public: reachable signed in or out, and the store listing links. */}
-      {LEGAL_PAGES.map((page) => (
-        <Stack.Screen key={page} name={`legal/${page}`} options={{ title: t(`legal.${page}`) }} />
-      ))}
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
@@ -100,6 +96,10 @@ export function RootNavigator() {
       </Stack.Protected>
       {/* The emailed link signs the User in, then they choose a password here: open to both. */}
       <Stack.Screen name="reset-password" options={{ title: t('common.appName') }} />
+      {/* The legal pages are public: reachable signed in or out, and the store listing links. */}
+      {LEGAL_PAGES.map((page) => (
+        <Stack.Screen key={page} name={`legal/${page}`} options={{ title: t(`legal.${page}`) }} />
+      ))}
     </Stack>
   );
 }

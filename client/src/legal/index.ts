@@ -4,7 +4,7 @@ import en from './en';
 import fr from './fr';
 import type { LegalDocument, LegalPage } from './types';
 
-export { LEGAL_PAGES, isLegalPage, type LegalDocument, type LegalPage } from './types';
+export { LEGAL_PAGES, type LegalDocument, type LegalPage } from './types';
 
 /**
  * The legal texts of each interface language. The record types make a missing page a compile

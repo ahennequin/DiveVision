@@ -17,7 +17,6 @@ const en = {
     credits: 'Credits',
     draft: 'Draft',
     meta: 'Version {{version}} · Last updated {{date}}',
-    consentLinks: 'Read the Terms and the Privacy policy',
   },
   field: {
     showPassword: 'Show password',

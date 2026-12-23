@@ -17,25 +17,22 @@ const makeStyles = () =>
       paddingTop: space[4],
       gap: space[4],
     },
-    wide: { maxWidth: sizes.page.legal },
   }) satisfies StyleMap;
 
 type Props = {
   /** Show the language picker (the legal pages carry it in their header instead). */
   language?: boolean;
-  /** Match the width of the legal pages' reading column. */
-  wide?: boolean;
 };
 
 /**
  * The footer of the signed-out screens and the legal pages: the language picker, the links to the
  * four legal pages and the name behind the app.
  */
-export function Footer({ language = true, wide = false }: Props) {
+export function Footer({ language = true }: Props) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   return (
-    <View style={[styles.footer, wide ? styles.wide : null]}>
+    <View style={styles.footer}>
       {language ? <LanguagePicker /> : null}
       <LegalLinks />
       <Text variant="caption" tone="text3">

@@ -64,3 +64,13 @@ it('redirects a signed-in User away from both auth routes', async () => {
   expect(screen.queryByText('screen:forgot-password')).toBeNull();
   expect(screen.getByText('screen:(app)')).toBeOnTheScreen();
 });
+
+it.each([
+  ['signed out', null, 'sign-in'],
+  ['signed in', { user: { id: 'u' } }, '(app)'],
+])('falls back to the right first screen when %s, not a legal page', async (_label, session, first) => {
+  jest.mocked(useSession).mockReturnValue({ session: session as never, loading: false });
+  await render(<RootNavigator />);
+  const screens = screen.getAllByText(/^screen:/).map((node) => node.props.children);
+  expect(screens[0]).toBe(`screen:${first}`);
+});

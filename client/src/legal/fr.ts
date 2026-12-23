@@ -159,7 +159,7 @@ const notice: LegalDocument = {
           'Nom : Alexandre Hennequin, personne physique, éditant le service à titre non professionnel.',
           `Contact : ${EMAIL}`,
           'Directeur de la publication : Alexandre Hennequin',
-          'Adresse : détenue par l’hébergeur ci-dessous, qui peut la transmettre aux autorités.',
+          'Adresse : à fournir par l’intermédiaire de l’hébergeur nommé ci-dessous, une fois choisi ; l’hébergeur peut la transmettre aux autorités.',
         ],
       ],
     },
@@ -167,8 +167,8 @@ const notice: LegalDocument = {
       heading: 'Hébergeur',
       blocks: [
         [
-          'Hébergeur du serveur : [nom de l’hébergeur, à compléter avant le lancement]',
-          'Adresse : [adresse postale de l’hébergeur, à compléter avant le lancement]',
+          'Hébergeur du serveur : [À COMPLÉTER AVANT LE LANCEMENT : nom de l’hébergeur]',
+          'Adresse : [À COMPLÉTER AVANT LE LANCEMENT : adresse postale de l’hébergeur]',
           'Connexion, base de données et stockage des photos : Supabase, hébergé dans l’UE.',
         ],
       ],

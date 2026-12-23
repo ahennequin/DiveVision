@@ -159,7 +159,7 @@ const notice: LegalDocument = {
           'Name: Alexandre Hennequin, an individual, publishing the service on a non-professional basis.',
           `Contact: ${EMAIL}`,
           'Publication director: Alexandre Hennequin',
-          'Address: held by the host below, which can pass it on to the authorities.',
+          'Address: to be provided through the host named below, once chosen; the host can pass it on to the authorities.',
         ],
       ],
     },
@@ -167,8 +167,8 @@ const notice: LegalDocument = {
       heading: 'Host',
       blocks: [
         [
-          'Server host: [name of the host, to be completed before launch]',
-          'Address: [postal address of the host, to be completed before launch]',
+          'Server host: [TO BE COMPLETED BEFORE LAUNCH: host name]',
+          'Address: [TO BE COMPLETED BEFORE LAUNCH: host postal address]',
           'Sign-in, database and photo storage: Supabase, hosted in the EU.',
         ],
       ],

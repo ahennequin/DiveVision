@@ -102,7 +102,7 @@ export function LegalPageView({ page }: { page: LegalPage }) {
             <Text variant="small" tone="text3">
               {t('legal.meta', {
                 version: LEGAL_VERSION,
-                date: formatDay(LEGAL_UPDATED),
+                date: formatDay(LEGAL_UPDATED, true),
               })}
             </Text>
             <Text tone="text2">{doc.intro}</Text>
@@ -133,7 +133,7 @@ export function LegalPageView({ page }: { page: LegalPage }) {
             </View>
           ))}
           <View style={styles.footer}>
-            <Footer language={false} wide />
+            <Footer language={false} />
           </View>
         </View>
       </ScrollView>
