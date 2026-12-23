@@ -6,6 +6,7 @@ import AccountScreen from '@/app/(app)/account';
 import GalleryScreen from '@/app/(app)/index';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import SignInScreen from '@/app/sign-in';
+import SignUpScreen from '@/app/sign-up';
 import { setLanguage } from '@/i18n';
 import en from '@/i18n/en';
 import fr from '@/i18n/fr';
@@ -137,10 +138,11 @@ it('finds the English text it guards against', () => {
   expect(ENGLISH_ONLY.some(({ re }) => re.test('Language: English. Change language'))).toBe(true);
 });
 
-it('sign-in, in both modes, with the language list open', async () => {
+it('sign-in and sign-up, with the language list open', async () => {
   await render(<SignInScreen />);
   expectNoEnglish();
-  await fireEvent.press(screen.getByRole('button', { name: fr.signIn.toSignUp }));
+  await screen.rerender(<SignUpScreen />);
+  expectNoEnglish();
   await fireEvent.press(screen.getByRole('button', { name: /^Langue/ }));
   expectNoEnglish();
 });

@@ -9,13 +9,14 @@ Build/Submit). It serves the app half of the project — see `../CONTEXT.md` for
 
 | Route          | File                            | What it does |
 | -------------- | ------------------------------- | ------------ |
-| `/sign-in`     | `src/app/sign-in.tsx`           | Sign in or sign up (email + password, Supabase Auth). Sign-up is open. |
+| `/sign-in`     | `src/app/sign-in.tsx`           | Sign in (email + password, Supabase Auth) beside a welcome panel with a live before/after of `src/lib/demoPair.ts` (the one place naming the demo images). |
+| `/sign-up`     | `src/app/sign-up.tsx`           | Create an account. Open sign-up; the required consent box stores the accepted policy version and time (`src/lib/policy.ts`) in the User's auth metadata. |
 | `/`            | `src/app/(app)/index.tsx`       | Gallery of my Photos with live Photo Status; upload one or several photos (drop them on the web); on the web, select completed Photos and download their Enhanced Images as one zip (`fflate`). |
 | `/photos/[id]` | `src/app/(app)/photos/[id].tsx` | One Photo: reveal and Original/Enhanced comparison; download, share, delete; previous/next Photo in gallery order (arrows, swipe, arrow keys). |
 | `/account`     | `src/app/(app)/account.tsx`     | Change language; send anonymous error reports; sign out; delete my account (and every Photo). |
 
 `src/app/_layout.tsx` guards the routes with `Stack.Protected`: without a session only
-`/sign-in` exists, with one only the `(app)` group does.
+`/sign-in` and `/sign-up` exist, with one only the `(app)` group does.
 
 ## Data flows
 

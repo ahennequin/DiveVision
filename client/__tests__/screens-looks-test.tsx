@@ -4,6 +4,7 @@ import AccountScreen from '@/app/(app)/account';
 import GalleryScreen from '@/app/(app)/index';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import SignInScreen from '@/app/sign-in';
+import SignUpScreen from '@/app/sign-up';
 import { usePhoto } from '@/lib/usePhoto';
 import { useMyPhotos } from '@/lib/useMyPhotos';
 import { colorsOf, flat, renderIn, SCHEMES } from '@/test-utils/renderThemed';
@@ -57,6 +58,12 @@ describe.each(SCHEMES)('screens in the %s look', (scheme) => {
     expect(flat(screen.getByText('Enhance your underwater photos.').props.style).color).toBe(c.text2);
     expect(screen.getByText('Beta')).toBeOnTheScreen();
     expect(screen.getByText('A project by Alexandre Hennequin')).toBeOnTheScreen();
+  });
+
+  it('sign-up', async () => {
+    await renderIn(scheme, <SignUpScreen />);
+    expect(flat(screen.getByRole('button', { name: 'Have an account? Sign in' }).props.style).backgroundColor).toBe(c.alt);
+    expect(screen.getByRole('checkbox')).toBeOnTheScreen();
   });
 
   it('gallery', async () => {
