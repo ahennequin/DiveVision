@@ -1,6 +1,6 @@
 # Per-User upload quota is enforced in the database
 
-`POST /photos/` limits each User to 200 stored Photos and 30 uploads per UTC day (both
+`POST /photos/` limits each User to 50 stored Photos and 10 uploads per UTC day (both
 configurable). The check and the `pending` row insert are one Postgres function,
 `reserve_photo`, under a per-User advisory lock, so concurrent uploads cannot both take the
 last slot. The API therefore inserts the row *before* storing the Original, and undoes the

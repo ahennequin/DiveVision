@@ -349,6 +349,18 @@ def test_process_photo_marks_failed_on_last_lookup_try(photos, monkeypatch):
     assert photos["statuses"] == ["failed"]
 
 
+def test_process_photo_logs_how_long_the_enhancement_took(photos, caplog):
+    with caplog.at_level("INFO", logger=worker.logger.name):
+        assert worker.process_photo(FakeModel(), PHOTO_ID, 2) == "completed"
+
+    [record] = [
+        r for r in caplog.records if getattr(r, "event", "") == "photo_enhanced"
+    ]
+    assert record.job_try == 2
+    assert record.processing_ms >= 0
+    assert record.size_bytes > 0
+
+
 def test_process_photo_logs_when_last_try_cannot_mark_failed(
     photos, monkeypatch, caplog
 ):

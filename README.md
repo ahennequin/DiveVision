@@ -147,8 +147,8 @@ The Enhanced Image is a JPEG at the Original's size as displayed (EXIF orientati
 without any of its EXIF, GPS included, at JPEG quality 90. An Original whose long edge exceeds
 4096 pixels is scaled down to it. See `docs/adr/0005-full-resolution-enhanced-image.md`.
 
-Each User may keep `MAX_PHOTOS_PER_USER` photos (default 200) and upload `MAX_UPLOADS_PER_DAY`
-photos per UTC day (default 30). Over either limit, `POST /photos/` stores nothing and answers
+Each User may keep `MAX_PHOTOS_PER_USER` photos (default 50) and upload `MAX_UPLOADS_PER_DAY`
+photos per UTC day (default 10). Over either limit, `POST /photos/` stores nothing and answers
 `429 {"detail": <message>, "code": "photo_limit_reached" | "daily_upload_limit_reached"}`, with
 `Retry-After` for the daily limit. Deleting a photo frees room under the cap but does not give
 a daily upload back, and retrying a `failed` photo (`POST /photos/{id}/retry/`, `409` for any

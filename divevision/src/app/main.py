@@ -50,8 +50,8 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Formats the buckets accept (`allowed_mime_types`), keyed by PIL format.
 ACCEPTED_FORMATS = {"JPEG": ("image/jpeg", "jpg"), "PNG": ("image/png", "png")}
 # Per-User quota: photos stored at once, and uploads per UTC day.
-MAX_PHOTOS_PER_USER = int(os.environ.get("MAX_PHOTOS_PER_USER", "200"))
-MAX_UPLOADS_PER_DAY = int(os.environ.get("MAX_UPLOADS_PER_DAY", "30"))
+MAX_PHOTOS_PER_USER = int(os.environ.get("MAX_PHOTOS_PER_USER", "50"))
+MAX_UPLOADS_PER_DAY = int(os.environ.get("MAX_UPLOADS_PER_DAY", "10"))
 # How long `/readyz` waits for each dependency.
 READINESS_TIMEOUT_SECONDS = 2.0
 
@@ -310,6 +310,7 @@ async def upload_photo(
 
     A User over their quota gets a 429 and nothing is stored.
     """
+    started = clock.perf_counter()
     contents = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(contents) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Image is too large")
@@ -369,6 +370,15 @@ async def upload_photo(
     logger.info(
         "Enhancement queued",
         extra={"event": "job_queued", "job_id": photo_id},
+    )
+    # What an upload costs, measurable from the logs.
+    logger.info(
+        "Photo uploaded",
+        extra={
+            "event": "photo_uploaded",
+            "size_bytes": len(contents),
+            "duration_ms": round((clock.perf_counter() - started) * 1000, 1),
+        },
     )
     return PhotoCreated(id=uuid.UUID(photo_id), status="pending")
 
