@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 
 import { AppError } from '@/i18n/errors';
+import { ShareNeedsTap } from '@/lib/imageSaverTypes';
 import { createWebImageSaver, uniqueNames, type BrowserEnv } from '@/lib/webImageSaver';
 
 const IMAGE = { url: 'https://signed.test/enhanced', filename: 'divevision-x-enhanced.jpg' };
@@ -104,6 +105,19 @@ describe('share', () => {
     const { env } = makeEnv({ navigator: { share, canShare: () => true } });
     const open = await createWebImageSaver(env).prepareShare(IMAGE);
     await expect(open()).resolves.toBeUndefined();
+  });
+
+  it('asks for another tap when the browser refuses because the tap expired', async () => {
+    const share = jest
+      .fn()
+      .mockRejectedValueOnce(new DOMException('no activation', 'NotAllowedError'))
+      .mockResolvedValueOnce(undefined);
+    const { env } = makeEnv({ navigator: { share, canShare: () => true } });
+    const open = await createWebImageSaver(env).prepareShare(IMAGE);
+    await expect(open()).rejects.toBeInstanceOf(ShareNeedsTap);
+    await expect(open()).resolves.toBeUndefined();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(env.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('reports any other share failure', async () => {
