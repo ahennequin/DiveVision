@@ -133,6 +133,27 @@ def test_owner_can_read_own_photo(world):
     assert [row["id"] for row in rows] == [world["photo_id"]]
 
 
+def test_owner_reads_retry_count_and_failure_reason_but_others_do_not(world):
+    world["admin"].table("photos").update(
+        {"status": "failed", "retry_count": 2, "failure_reason": "unreadable_image"}
+    ).eq("id", world["photo_id"]).execute()
+
+    [row] = world["a"].table("photos").select("*").execute().data
+    assert (row["retry_count"], row["failure_reason"]) == (2, "unreadable_image")
+    assert world["b"].table("photos").select("*").execute().data == []
+
+
+def test_failure_reason_only_takes_known_values(world):
+    with pytest.raises(supabase.PostgrestAPIError):
+        world["admin"].table("photos").update({"failure_reason": "bogus"}).eq(
+            "id", world["photo_id"]
+        ).execute()
+    with pytest.raises(supabase.PostgrestAPIError):
+        world["admin"].table("photos").update({"retry_count": -1}).eq(
+            "id", world["photo_id"]
+        ).execute()
+
+
 def test_other_user_cannot_read_photo(world):
     b = world["b"]
     assert b.table("photos").select("*").execute().data == []
@@ -172,6 +193,13 @@ def test_no_client_can_write_photos(world):
         .eq("id", world["photo_id"])
         .execute()
     )
+    for values in ({"retry_count": 0}, {"failure_reason": "internal_error"}):
+        _write_denied(
+            lambda: a.table("photos")
+            .update(values)
+            .eq("id", world["photo_id"])
+            .execute()
+        )
     _write_denied(
         lambda: a.table("photos").delete().eq("id", world["photo_id"]).execute()
     )

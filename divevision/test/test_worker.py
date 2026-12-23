@@ -63,6 +63,8 @@ def photos(monkeypatch):
                 "original_path": ORIGINAL_PATH,
                 "processed_path": None,
                 "thumbnail_path": None,
+                "retry_count": 0,
+                "failure_reason": None,
             }
         },
         "objects": {(supabase_api.IMAGES_BUCKET, ORIGINAL_PATH): _image_bytes()},
@@ -75,7 +77,8 @@ def photos(monkeypatch):
         if row is None:
             return False
         row.update(values)
-        state["statuses"].append(values["status"])
+        if "status" in values:
+            state["statuses"].append(values["status"])
         return True
 
     def upload(file, bucket, path, content_type, upsert=False):
@@ -102,6 +105,7 @@ def photos(monkeypatch):
         lambda photo_id, processed_path, thumbnail_path=None: update(
             photo_id,
             status="completed",
+            retry_count=0,
             processed_path=processed_path,
             thumbnail_path=thumbnail_path,
         ),
@@ -109,7 +113,14 @@ def photos(monkeypatch):
     monkeypatch.setattr(
         supabase_api,
         "mark_photo_failed",
-        lambda photo_id: update(photo_id, status="failed"),
+        lambda photo_id, reason=supabase_api.FAILURE_INTERNAL_ERROR: update(
+            photo_id, status="failed", failure_reason=reason
+        ),
+    )
+    monkeypatch.setattr(
+        supabase_api,
+        "record_photo_retry",
+        lambda photo_id, retry_count: update(photo_id, retry_count=retry_count),
     )
     monkeypatch.setattr(
         supabase_api,
@@ -196,6 +207,31 @@ def test_process_photo_marks_failed_when_original_missing(photos):
     assert photos["statuses"] == ["processing", "failed"]
 
 
+def test_process_photo_fails_an_undecodable_original_as_unreadable(photos):
+    photos["objects"][(supabase_api.IMAGES_BUCKET, ORIGINAL_PATH)] = b"not an image"
+    model = FakeModel()
+
+    assert worker.process_photo(model, PHOTO_ID) == "failed"
+    assert photos["rows"][PHOTO_ID]["failure_reason"] == "unreadable_image"
+    assert model.inputs == []
+
+
+def test_process_photo_fails_a_model_error_as_an_internal_error(photos):
+    class BrokenModel:
+        def preprocessing(self, image):
+            raise RuntimeError("CUDA out of memory")
+
+    assert worker.process_photo(BrokenModel(), PHOTO_ID) == "failed"
+    assert photos["rows"][PHOTO_ID]["failure_reason"] == "internal_error"
+
+
+def test_process_photo_fails_a_missing_original_as_an_internal_error(photos):
+    photos["objects"].clear()
+
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "failed"
+    assert photos["rows"][PHOTO_ID]["failure_reason"] == "internal_error"
+
+
 def test_process_photo_marks_failed_when_model_raises(photos):
     class BrokenModel:
         def predict(self, image):
@@ -245,6 +281,50 @@ def test_process_photo_retries_when_lookup_fails(photos, monkeypatch):
     assert photos["statuses"] == []
 
 
+def test_process_photo_signals_a_retry_after_a_supabase_outage(photos, monkeypatch):
+    real_find = supabase_api.find_photo
+    monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
+    with pytest.raises(Retry):
+        worker.process_photo(FakeModel(), PHOTO_ID, 1)
+    assert photos["rows"][PHOTO_ID]["retry_count"] == 1
+    with pytest.raises(Retry):
+        worker.process_photo(FakeModel(), PHOTO_ID, 2)
+    assert photos["rows"][PHOTO_ID]["retry_count"] == 2
+
+    monkeypatch.setattr(supabase_api, "find_photo", real_find)
+    assert worker.process_photo(FakeModel(), PHOTO_ID, 3) == "completed"
+    assert photos["rows"][PHOTO_ID]["retry_count"] == 0
+
+
+def test_process_photo_signals_a_retry_when_completion_cannot_be_written(
+    photos, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "mark_photo_completed", lambda *args: False)
+
+    with pytest.raises(Retry):
+        worker.process_photo(FakeModel(), PHOTO_ID, 1)
+    assert photos["rows"][PHOTO_ID]["retry_count"] == 1
+
+
+def test_process_photo_still_retries_when_the_retry_signal_cannot_be_written(
+    photos, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
+    monkeypatch.setattr(supabase_api, "record_photo_retry", lambda *a: False)
+
+    with pytest.raises(Retry):
+        worker.process_photo(FakeModel(), PHOTO_ID, 1)
+
+
+def test_process_photo_fails_with_an_internal_error_on_the_last_lookup_try(
+    photos, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
+
+    worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES)
+    assert photos["rows"][PHOTO_ID]["failure_reason"] == "internal_error"
+
+
 def test_process_photo_backs_off_between_lookup_retries(photos, monkeypatch):
     monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
 
@@ -273,7 +353,7 @@ def test_process_photo_logs_when_last_try_cannot_mark_failed(
     photos, monkeypatch, caplog
 ):
     monkeypatch.setattr(supabase_api, "find_photo", _failing_lookup)
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES) == "failed"
     assert any(
@@ -360,7 +440,7 @@ def test_process_photo_retries_when_failed_status_cannot_be_written(
     photos, monkeypatch
 ):
     photos["objects"].clear()
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     with pytest.raises(Retry) as retry:
         worker.process_photo(FakeModel(), PHOTO_ID, 3)
@@ -372,7 +452,7 @@ def test_process_photo_logs_when_failed_status_cannot_be_written_on_last_try(
     photos, monkeypatch, caplog
 ):
     photos["objects"].clear()
-    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda photo_id: False)
+    monkeypatch.setattr(supabase_api, "mark_photo_failed", lambda *args: False)
 
     assert worker.process_photo(FakeModel(), PHOTO_ID, worker.MAX_TRIES) == "failed"
     assert any(
@@ -445,6 +525,7 @@ class FakeRedis:
 
     async def incr(self, key):
         self.values[key] = int(self.values.get(key, 0)) + 1
+        return self.values[key]
 
     async def expire(self, key, ttl):
         pass
@@ -481,6 +562,7 @@ def stale(photos, monkeypatch):
 
     def fail_unfinished(photo_id):
         photos["rows"][photo_id]["status"] = "failed"
+        photos["rows"][photo_id]["failure_reason"] = "internal_error"
         return True
 
     monkeypatch.setattr(supabase_api, "find_unfinished_photo_ids", find_unfinished)
@@ -502,6 +584,18 @@ def test_sweep_requeues_stuck_photo_whose_job_is_lost(stale, redis, status):
     assert stale["rows"][PHOTO_ID]["status"] == status
 
 
+def test_sweep_signals_each_requeue_and_a_completed_photo_clears_it(
+    stale, redis, monkeypatch
+):
+    for expected in range(1, worker.MAX_REQUEUES + 1):
+        assert _sweep(redis)["requeued"] == 1
+        assert stale["rows"][PHOTO_ID]["retry_count"] == expected
+        redis.jobs.clear()  # lost again
+
+    assert worker.process_photo(FakeModel(), PHOTO_ID) == "completed"
+    assert stale["rows"][PHOTO_ID]["retry_count"] == 0
+
+
 @pytest.mark.parametrize("status", ["pending", "processing"])
 def test_sweep_fails_stuck_photo_after_max_requeues(stale, redis, status):
     stale["rows"][PHOTO_ID]["status"] = status
@@ -512,6 +606,7 @@ def test_sweep_fails_stuck_photo_after_max_requeues(stale, redis, status):
     assert _sweep(redis) == {"requeued": 0, "failed": 1, "orphans_deleted": 0}
     assert redis.jobs == {}
     assert stale["rows"][PHOTO_ID]["status"] == "failed"
+    assert stale["rows"][PHOTO_ID]["failure_reason"] == "internal_error"
 
 
 def test_sweep_leaves_fresh_photo_alone(stale, redis):

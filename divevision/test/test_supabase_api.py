@@ -291,6 +291,7 @@ def test_mark_photo_completed(mock_admin_client):
     update.assert_called_once_with(
         {
             "status": "completed",
+            "retry_count": 0,
             "processed_path": "user-123/a.png",
             "thumbnail_path": None,
         }
@@ -308,6 +309,7 @@ def test_mark_photo_completed_records_the_thumbnail_path(mock_admin_client):
     update.assert_called_once_with(
         {
             "status": "completed",
+            "retry_count": 0,
             "processed_path": "user-123/a.jpg",
             "thumbnail_path": "user-123/a_thumb.jpg",
         }
@@ -327,7 +329,23 @@ def test_mark_photo_completed_false_when_row_gone(mock_admin_client):
 def test_mark_photo_failed(mock_admin_client):
     update = _update_call(mock_admin_client, [{"id": "photo-1"}])
     assert supabase_api.mark_photo_failed("photo-1") is True
-    update.assert_called_once_with({"status": "failed"})
+    update.assert_called_once_with(
+        {"status": "failed", "failure_reason": "internal_error"}
+    )
+
+
+def test_mark_photo_failed_records_the_reason(mock_admin_client):
+    update = _update_call(mock_admin_client, [{"id": "photo-1"}])
+    assert supabase_api.mark_photo_failed("photo-1", "unreadable_image") is True
+    update.assert_called_once_with(
+        {"status": "failed", "failure_reason": "unreadable_image"}
+    )
+
+
+def test_record_photo_retry(mock_admin_client):
+    update = _update_call(mock_admin_client, [{"id": "photo-1"}])
+    assert supabase_api.record_photo_retry("photo-1", 2) is True
+    update.assert_called_once_with({"retry_count": 2})
 
 
 def test_mark_photo_failed_postgrest_error(mock_admin_client):
@@ -586,7 +604,9 @@ def test_fail_unfinished_photo_only_updates_unfinished_rows(
     filtered.return_value.execute.return_value = SimpleNamespace(data=data)
 
     assert supabase_api.fail_unfinished_photo("photo-1") is expected
-    update.assert_called_once_with({"status": "failed"})
+    update.assert_called_once_with(
+        {"status": "failed", "failure_reason": "internal_error"}
+    )
     filtered.assert_called_once_with("status", ["pending", "processing"])
 
 
@@ -606,7 +626,9 @@ def test_requeue_failed_photo_only_updates_the_owners_failed_row(
     by_status.return_value.execute.return_value = SimpleNamespace(data=data)
 
     assert supabase_api.requeue_failed_photo("photo-1", "user-1") is expected
-    update.assert_called_once_with({"status": "pending"})
+    update.assert_called_once_with(
+        {"status": "pending", "failure_reason": None, "retry_count": 0}
+    )
     by_id.assert_called_once_with("id", "photo-1")
     by_owner.assert_called_once_with("user_id", "user-1")
     by_status.assert_called_once_with("status", "failed")

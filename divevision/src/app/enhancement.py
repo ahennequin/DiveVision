@@ -8,7 +8,7 @@ which imports `MODEL_NAME` from here, never pulls in PyTorch or loads weights.
 import io
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 if TYPE_CHECKING:
     from divevision.src.models.abstract_model import AbstractModel
@@ -24,6 +24,10 @@ JPEG_QUALITY = 90
 # Longest side of the thumbnail the gallery shows in place of the Enhanced Image.
 THUMBNAIL_LONG_EDGE = 512
 THUMBNAIL_QUALITY = 80
+
+
+class UnreadableImageError(Exception):
+    """The uploaded bytes could not be decoded as an image."""
 
 
 def load_model() -> "AbstractModel":
@@ -67,15 +71,18 @@ def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
     applied), scaled down if its long edge exceeds `MAX_LONG_EDGE`. None of the
     Original's EXIF, and so no GPS position, is carried over.
     """
-    with Image.open(io.BytesIO(original)) as image:
-        # The colour profile says how to read the pixels, which are kept as they
-        # are. A non-RGB profile would not fit the RGB output.
-        icc_profile = (
-            image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
-        )
-        # Phone photos are often stored sideways with an EXIF orientation tag,
-        # and PNGs may carry an alpha channel the 3-channel model rejects.
-        degraded = ImageOps.exif_transpose(image).convert("RGB")
+    try:
+        with Image.open(io.BytesIO(original)) as image:
+            # The colour profile says how to read the pixels, which are kept as
+            # they are. A non-RGB profile would not fit the RGB output.
+            icc_profile = (
+                image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+            )
+            # Phone photos are often stored sideways with an EXIF orientation
+            # tag, and PNGs may carry an alpha channel the 3-channel model rejects.
+            degraded = ImageOps.exif_transpose(image).convert("RGB")
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as e:
+        raise UnreadableImageError(str(e)) from e
     # Only ever scales down, keeping the aspect ratio.
     degraded.thumbnail((MAX_LONG_EDGE, MAX_LONG_EDGE), Image.Resampling.LANCZOS)
 

@@ -28,6 +28,7 @@ from arq.worker import Retry
 from divevision.src.app import observability, supabase_api
 from divevision.src.app.enhancement import (
     ENHANCED_CONTENT_TYPE,
+    UnreadableImageError,
     enhance_image,
     load_model,
 )
@@ -71,6 +72,8 @@ def _retry_or_fail(photo_id: str, job_try: int) -> str:
     """
     if job_try < MAX_TRIES:
         logger.warning("Supabase unavailable for photo %s; retrying", photo_id)
+        # Best effort: the outage that forces the retry may block this too.
+        supabase_api.record_photo_retry(photo_id, job_try)
         raise Retry(defer=retry_delay(job_try))
     logger.error("Giving up on photo %s after %d tries", photo_id, job_try)
     if not supabase_api.mark_photo_failed(photo_id):
@@ -124,9 +127,14 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
         thumbnail_path = supabase_api.store_thumbnail(
             photo_id, enhanced, photo["original_path"]
         )
-    except Exception:
+    except Exception as e:
         logger.exception("Enhancement failed for photo %s", photo_id)
-        if supabase_api.mark_photo_failed(photo_id):
+        reason = (
+            supabase_api.FAILURE_UNREADABLE_IMAGE
+            if isinstance(e, UnreadableImageError)
+            else supabase_api.FAILURE_INTERNAL_ERROR
+        )
+        if supabase_api.mark_photo_failed(photo_id, reason):
             return "failed"
         return _retry_or_fail(photo_id, job_try)
 
@@ -226,8 +234,9 @@ async def _recover_photo(redis, photo_id: str) -> str | None:
 
     if await redis.enqueue_job("enhance_photo", photo_id, _job_id=photo_id) is None:
         return None
-    await redis.incr(count_key)
+    requeues = await redis.incr(count_key)
     await redis.expire(count_key, REQUEUE_COUNT_TTL)
+    await asyncio.to_thread(supabase_api.record_photo_retry, photo_id, requeues)
     logger.warning("Re-queued stuck photo %s", photo_id)
     return "requeued"
 
