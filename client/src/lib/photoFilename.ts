@@ -9,14 +9,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
  */
 export function photoFilename(photo: Photo, kind: 'original' | 'enhanced'): string {
   const d = new Date(photo.created_at);
-  const stamp = Number.isNaN(d.getTime())
-    ? photo.id.slice(0, 8)
-    : `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
-  const extension = kind === 'enhanced' ? 'jpg' : originalExtension(photo.original_path);
+  const stamp = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
+  const extension =
+    kind === 'enhanced' ? 'jpg' : photo.original_path.split('.').pop()?.toLowerCase();
   return `divevision-${stamp}-${kind}.${extension}`;
-}
-
-function originalExtension(path: string): string {
-  const match = /\.([a-z0-9]{2,5})$/i.exec(path);
-  return match ? match[1].toLowerCase() : 'jpg';
 }

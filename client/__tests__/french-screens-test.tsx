@@ -47,7 +47,12 @@ jest.mock('@/lib/auth', () => ({
 jest.mock('@/lib/useMyPhotos', () => ({ useMyPhotos: jest.fn() }));
 jest.mock('@/lib/usePhoto', () => ({ usePhoto: jest.fn() }));
 jest.mock('@/lib/imageSaver', () => ({
-  imageSaver: { canDownload: true, canShare: true, download: jest.fn(), share: jest.fn() },
+  imageSaver: {
+    canDownload: true,
+    canShare: true,
+    download: jest.fn(),
+    prepareShare: () => new Promise(() => {}),
+  },
 }));
 jest.mock('@/lib/photoEvents', () => ({
   notifyPhotoDeleted: jest.fn(),

@@ -51,16 +51,18 @@ export function createWebImageSaver(env: BrowserEnv): ImageSaver {
       link.remove();
       setTimeout(() => env.URL.revokeObjectURL(objectUrl), REVOKE_AFTER_MS);
     },
-    async share({ url, filename }: ImageFile) {
+    async prepareShare({ url, filename }: ImageFile) {
       const blob = await fetchBlob(env, url);
       const file = new env.File([blob], filename, { type: blob.type || 'image/jpeg' });
-      try {
-        await env.navigator.share?.({ files: [file] });
-      } catch (e) {
-        // Closing the share sheet is not an error.
-        if (e instanceof Error && e.name === 'AbortError') return;
-        throw new AppError(SHARE_FAILED);
-      }
+      return async () => {
+        try {
+          await env.navigator.share?.({ files: [file] });
+        } catch (e) {
+          // Closing the share sheet is not an error.
+          if (e instanceof Error && e.name === 'AbortError') return;
+          throw new AppError(SHARE_FAILED);
+        }
+      };
     },
   };
 }

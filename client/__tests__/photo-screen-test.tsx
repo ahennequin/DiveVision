@@ -14,7 +14,13 @@ jest.mock('expo-router', () => require('@/test-utils/mockRouter').mockExpoRouter
 jest.mock('@/lib/api', () => ({ getApi: () => mockApi }));
 jest.mock('@/lib/auth', () => ({ useUserId: () => require('@/test-utils/fakeSupabase').USER_ID }));
 jest.mock('@/lib/usePhoto', () => ({ usePhoto: jest.fn() }));
-const mockSaver = { canDownload: true, canShare: true, download: jest.fn(), share: jest.fn() };
+const mockSaver = {
+  canDownload: true,
+  canShare: true,
+  download: jest.fn(),
+  prepareShare: jest.fn(),
+};
+const openShare = jest.fn();
 // A getter: the mock factory runs before `mockSaver` is initialised.
 jest.mock('@/lib/imageSaver', () => ({
   get imageSaver() {
@@ -38,7 +44,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(mockSaver, { canDownload: true, canShare: true });
   mockSaver.download.mockResolvedValue(undefined);
-  mockSaver.share.mockResolvedValue(undefined);
+  openShare.mockResolvedValue(undefined);
+  mockSaver.prepareShare.mockResolvedValue(openShare);
   mockSearchParams.id = photo.id;
 });
 
@@ -113,11 +120,34 @@ describe('download and share', () => {
   it('shares the Enhanced Image where the browser can share files', async () => {
     completed();
     await render(<PhotoScreen />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
-    expect(mockSaver.share).toHaveBeenCalledWith({
+    expect(mockSaver.prepareShare).toHaveBeenCalledWith({
       url: 'https://signed.test/enhanced',
       filename: 'divevision-2026-12-20-1432-enhanced.jpg',
     });
+    const button = screen.getByRole('button', { name: 'Share' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await fireEvent.press(button);
+    expect(openShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the image to share cannot be fetched, and fetches it again', async () => {
+    completed();
+    mockSaver.prepareShare.mockRejectedValueOnce(new AppError('errors.image.fetchFailed'));
+    await render(<PhotoScreen />);
+    const button = screen.getByRole('button', { name: 'Share' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await fireEvent.press(button);
+    expect(
+      await screen.findByText('Could not get the image. Check your connection and try again.'),
+    ).toBeOnTheScreen();
+    expect(openShare).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockSaver.prepareShare).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not prepare a share for a photo that is not completed', async () => {
+    show({ photo: { ...photo, status: 'processing' } });
+    await render(<PhotoScreen />);
+    expect(mockSaver.prepareShare).not.toHaveBeenCalled();
   });
 
   it('hides Share where the browser cannot share files', async () => {

@@ -79,24 +79,36 @@ describe('share', () => {
   it('shares the fetched image as a named file', async () => {
     const share = jest.fn().mockResolvedValue(undefined);
     const { env } = makeEnv({ navigator: { share, canShare: () => true } });
-    await createWebImageSaver(env).share(IMAGE);
+    const open = await createWebImageSaver(env).prepareShare(IMAGE);
+    expect(env.fetch).toHaveBeenCalledWith(IMAGE.url);
+    await open();
     const file = share.mock.calls[0][0].files[0] as FakeFile;
     expect(file.name).toBe(IMAGE.filename);
     expect(file.options.type).toBe('image/jpeg');
   });
 
+  it('opens the share sheet within the tap, without fetching again', async () => {
+    const share = jest.fn().mockResolvedValue(undefined);
+    const { env } = makeEnv({ navigator: { share, canShare: () => true } });
+    const open = await createWebImageSaver(env).prepareShare(IMAGE);
+    const opening = open();
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(env.fetch).toHaveBeenCalledTimes(1);
+    await opening;
+  });
+
   it('treats closing the share sheet as nothing to report', async () => {
     const share = jest.fn().mockRejectedValue(new DOMException('closed', 'AbortError'));
     const { env } = makeEnv({ navigator: { share, canShare: () => true } });
-    await expect(createWebImageSaver(env).share(IMAGE)).resolves.toBeUndefined();
+    const open = await createWebImageSaver(env).prepareShare(IMAGE);
+    await expect(open()).resolves.toBeUndefined();
   });
 
   it('reports any other share failure', async () => {
     const share = jest.fn().mockRejectedValue(new Error('denied'));
     const { env } = makeEnv({ navigator: { share, canShare: () => true } });
-    await expect(createWebImageSaver(env).share(IMAGE)).rejects.toMatchObject({
-      i18nKey: 'errors.image.shareFailed',
-    });
+    const open = await createWebImageSaver(env).prepareShare(IMAGE);
+    await expect(open()).rejects.toMatchObject({ i18nKey: 'errors.image.shareFailed' });
   });
 
   it('reports a fetch failure before opening the share sheet', async () => {
@@ -105,7 +117,7 @@ describe('share', () => {
       fetch: jest.fn().mockRejectedValue(new TypeError('offline')),
       navigator: { share, canShare: () => true },
     } as Partial<BrowserEnv>);
-    await expect(createWebImageSaver(env).share(IMAGE)).rejects.toMatchObject({
+    await expect(createWebImageSaver(env).prepareShare(IMAGE)).rejects.toMatchObject({
       i18nKey: 'errors.image.fetchFailed',
     });
     expect(share).not.toHaveBeenCalled();

@@ -13,6 +13,11 @@ export interface ImageSaver {
   readonly canShare: boolean;
   /** Fetches the image and saves it under `filename`. Rejects with an `AppError` on failure. */
   download(image: ImageFile): Promise<void>;
-  /** Fetches the image and opens the share sheet. Resolves quietly if the User dismisses it. */
-  share(image: ImageFile): Promise<void>;
+  /**
+   * Fetches the image ahead of the tap and resolves to a function that opens the share sheet at
+   * once: a browser only lets a page share during the tap itself, which a fetch can outlast.
+   * Rejects with an `AppError` if the fetch fails; the opener resolves quietly if the User
+   * dismisses the sheet.
+   */
+  prepareShare(image: ImageFile): Promise<() => Promise<void>>;
 }

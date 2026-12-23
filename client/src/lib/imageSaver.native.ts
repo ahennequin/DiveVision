@@ -10,5 +10,5 @@ export const imageSaver: ImageSaver = {
   canDownload: false,
   canShare: false,
   download: () => Promise.reject(new Error('Saving images is not available on this platform')),
-  share: () => Promise.reject(new Error('Sharing images is not available on this platform')),
+  prepareShare: () => Promise.reject(new Error('Sharing images is not available on this platform')),
 };
