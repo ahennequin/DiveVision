@@ -1027,9 +1027,7 @@ def test_store_original_thumbnail_is_none_when_it_cannot_be_made_or_stored(
     [((3200, 1600), (1600, 800)), ((1000, 800), (1000, 800))],
 )
 def test_make_preview_caps_the_long_edge_at_1600(size, expected):
-    preview = Image.open(
-        io.BytesIO(enhancement.make_preview(_image_bytes(size=size)))
-    )
+    preview = Image.open(io.BytesIO(enhancement.make_preview(_image_bytes(size=size))))
 
     assert preview.format == "JPEG"
     assert preview.size == expected
@@ -1070,7 +1068,9 @@ def test_original_preview_of_a_png_with_alpha_is_a_jpeg():
     buffer = io.BytesIO()
     Image.new("RGBA", (64, 64), (0, 0, 0, 0)).save(buffer, "PNG")
 
-    preview = Image.open(io.BytesIO(enhancement.make_original_preview(buffer.getvalue())))
+    preview = Image.open(
+        io.BytesIO(enhancement.make_original_preview(buffer.getvalue()))
+    )
 
     assert preview.format == "JPEG"
     assert preview.mode == "RGB"

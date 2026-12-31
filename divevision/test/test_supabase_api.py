@@ -310,7 +310,9 @@ def test_mark_photo_completed(mock_admin_client):
     )
 
 
-def test_mark_photo_completed_records_the_thumbnail_and_preview_paths(mock_admin_client):
+def test_mark_photo_completed_records_the_thumbnail_and_preview_paths(
+    mock_admin_client,
+):
     update = _update_call(mock_admin_client, [{"id": "photo-1"}])
     assert (
         supabase_api.mark_photo_completed(

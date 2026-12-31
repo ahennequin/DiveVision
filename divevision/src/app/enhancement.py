@@ -25,7 +25,7 @@ JPEG_QUALITY = 90
 THUMBNAIL_LONG_EDGE = 512
 THUMBNAIL_QUALITY = 80
 # Longest side of the preview the Photo screen shows in place of the full-size
-# images (about 300 kB), which it only loads when the User downloads them.
+# images (about 300 kB), which it only loads when the User downloads or shares them.
 PREVIEW_LONG_EDGE = 1600
 PREVIEW_QUALITY = 80
 
