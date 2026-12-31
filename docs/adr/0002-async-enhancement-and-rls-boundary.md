@@ -52,4 +52,4 @@ photo's capture date and GPS position; whoever designs sharing picks a column-re
 
 The capture date and GPS position read from an Original's EXIF at upload live on the `photos` row
 (`captured_at`, `latitude`, `longitude`), under the same owner-only SELECT and no client writes;
-the Enhanced Image and thumbnail stay EXIF-free.
+the Enhanced Image, thumbnails and previews stay EXIF-free.

@@ -140,6 +140,9 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
         thumbnail_path = supabase_api.store_thumbnail(
             photo_id, enhanced, photo["original_path"]
         )
+        preview_path = supabase_api.store_preview(
+            photo_id, enhanced, photo["original_path"]
+        )
     except Exception as e:
         logger.exception("Enhancement failed for photo %s", photo_id)
         reason = (
@@ -151,7 +154,9 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
             return "failed"
         return _retry_or_fail(photo_id, job_try)
 
-    if supabase_api.mark_photo_completed(photo_id, processed_path, thumbnail_path):
+    if supabase_api.mark_photo_completed(
+        photo_id, processed_path, thumbnail_path, preview_path
+    ):
         return "completed"
 
     # The row vanished mid-job (photo or account deleted): don't leave an
@@ -164,7 +169,11 @@ def process_photo(model, photo_id: str, job_try: int = 1) -> str:
     if row_gone:
         supabase_api.delete_images(
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            [processed_path, supabase_api.thumbnail_path_for(photo["original_path"])],
+            [
+                processed_path,
+                supabase_api.thumbnail_path_for(photo["original_path"]),
+                supabase_api.preview_path_for(photo["original_path"]),
+            ],
         )
         return "skipped"
     return _retry_or_fail(photo_id, job_try)

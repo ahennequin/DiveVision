@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { ApiError, createApiClient } from '@/api/client';
 import { AppError } from '@/i18n/errors';
+import { ShareNeedsTap } from '@/lib/imageSaverTypes';
 import PhotoScreen from '@/app/(app)/photos/[id]';
 import { notifyPhotoDeleted } from '@/lib/photoEvents';
 import { usePhoto } from '@/lib/usePhoto';
@@ -66,6 +67,60 @@ it('shows the before/after comparison once enhanced', async () => {
   });
   expect(screen.getByTestId('after-image').props.source).toEqual({
     uri: 'https://signed.test/enhanced',
+  });
+});
+
+it('shows the previews, not the full-size images, when the Photo has them', async () => {
+  show({
+    photo: { ...photo, status: 'completed' },
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: 'https://signed.test/enhanced',
+      originalPreview: 'https://signed.test/original-preview',
+      enhancedPreview: 'https://signed.test/enhanced-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  expect(screen.getByTestId('before-image').props.source).toEqual({
+    uri: 'https://signed.test/original-preview',
+  });
+  expect(screen.getByTestId('after-image').props.source).toEqual({
+    uri: 'https://signed.test/enhanced-preview',
+  });
+});
+
+it('downloads the full-size files, not the previews', async () => {
+  show({
+    photo: { ...photo, status: 'completed' },
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: 'https://signed.test/enhanced',
+      originalPreview: 'https://signed.test/original-preview',
+      enhancedPreview: 'https://signed.test/enhanced-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  await fireEvent.press(screen.getByText('Download'));
+  expect(mockSaver.download).toHaveBeenCalledWith(
+    expect.objectContaining({ url: 'https://signed.test/enhanced' }),
+  );
+  await fireEvent.press(screen.getByText('Download the original'));
+  expect(mockSaver.download).toHaveBeenLastCalledWith(
+    expect.objectContaining({ url: 'https://signed.test/original' }),
+  );
+});
+
+it('shows the Original preview while the enhancement is queued', async () => {
+  show({
+    images: {
+      original: 'https://signed.test/original',
+      enhanced: null,
+      originalPreview: 'https://signed.test/original-preview',
+    },
+  });
+  await render(<PhotoScreen />);
+  expect(screen.getByTestId('original-image').props.source).toEqual({
+    uri: 'https://signed.test/original-preview',
   });
 });
 
@@ -184,36 +239,68 @@ describe('download and share', () => {
     });
   });
 
-  it('shares the Enhanced Image where the browser can share files', async () => {
+  it('fetches nothing to share when the Photo screen opens', async () => {
     completed();
     await render(<PhotoScreen />);
+    expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled();
+    expect(mockSaver.prepareShare).not.toHaveBeenCalled();
+    expect(mockSaver.download).not.toHaveBeenCalled();
+  });
+
+  it('fetches the full Enhanced Image on the Share tap, then shares it', async () => {
+    completed();
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
     expect(mockSaver.prepareShare).toHaveBeenCalledWith({
       url: 'https://signed.test/enhanced',
       filename: 'divevision-2026-12-20-1432-enhanced.jpg',
     });
-    const button = screen.getByRole('button', { name: 'Share' });
-    await waitFor(() => expect(button).toBeEnabled());
-    await fireEvent.press(button);
-    expect(openShare).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(openShare).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Share' })).toBeOnTheScreen();
   });
 
-  it('says so when the image to share cannot be fetched, and fetches it again', async () => {
+  it('asks for a second tap when the first one expired during the fetch, and shares from the fetched file', async () => {
+    completed();
+    openShare.mockRejectedValueOnce(new ShareNeedsTap());
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
+    const ready = await screen.findByRole('button', { name: 'Ready - tap Share again' });
+    expect(screen.queryByText('Could not share the image. Please try again.')).toBeNull();
+
+    await fireEvent.press(ready);
+    await waitFor(() => expect(openShare).toHaveBeenCalledTimes(2));
+    expect(mockSaver.prepareShare).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('button', { name: 'Share' })).toBeOnTheScreen();
+  });
+
+  it('reports a refused share on a tap that needed no fetch', async () => {
+    completed();
+    openShare.mockRejectedValueOnce(new ShareNeedsTap()).mockRejectedValueOnce(new ShareNeedsTap());
+    await render(<PhotoScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Ready - tap Share again' }));
+    expect(await screen.findByText('Could not share the image. Please try again.')).toBeOnTheScreen();
+  });
+
+  it('says so when the image to share cannot be fetched, and fetches it again on the next tap', async () => {
     completed();
     mockSaver.prepareShare.mockRejectedValueOnce(new AppError('errors.image.fetchFailed'));
     await render(<PhotoScreen />);
-    const button = screen.getByRole('button', { name: 'Share' });
-    await waitFor(() => expect(button).toBeEnabled());
-    await fireEvent.press(button);
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
     expect(
       await screen.findByText('Could not get the image. Check your connection and try again.'),
     ).toBeOnTheScreen();
     expect(openShare).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockSaver.prepareShare).toHaveBeenCalledTimes(2));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
+    await waitFor(() => expect(openShare).toHaveBeenCalledTimes(1));
+    expect(mockSaver.prepareShare).toHaveBeenCalledTimes(2);
   });
 
-  it('does not prepare a share for a photo that is not completed', async () => {
+  it('offers no Share for a photo that is not completed', async () => {
     show({ photo: { ...photo, status: 'processing' } });
     await render(<PhotoScreen />);
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
     expect(mockSaver.prepareShare).not.toHaveBeenCalled();
   });
 

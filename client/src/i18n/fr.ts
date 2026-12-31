@@ -139,6 +139,7 @@ const fr: Translation = {
     notFoundHint: 'Elle a peut-être été supprimée.',
     download: 'Télécharger',
     share: 'Partager',
+    shareReady: 'Prêt - appuyez à nouveau sur Partager',
     downloadOriginal: "Télécharger l'originale",
     delete: 'Supprimer la photo',
     deletePrompt: 'Supprimer cette photo et sa version améliorée ? Cette action est irréversible.',

@@ -15,6 +15,8 @@ export function makePhoto(overrides: Partial<Photo> = {}): Photo {
     processed_path: null,
     thumbnail_path: null,
     original_thumbnail_path: null,
+    preview_path: null,
+    original_preview_path: null,
     status: 'pending',
     model_name: 'U-Shape',
     created_at: '2026-10-01T10:00:00Z',

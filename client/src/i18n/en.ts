@@ -137,6 +137,7 @@ const en = {
     notFoundHint: 'It may have been deleted.',
     download: 'Download',
     share: 'Share',
+    shareReady: 'Ready - tap Share again',
     downloadOriginal: 'Download the original',
     delete: 'Delete photo',
     deletePrompt: 'Delete this photo and its enhanced version? This cannot be undone.',

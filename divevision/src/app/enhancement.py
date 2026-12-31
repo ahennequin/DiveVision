@@ -24,6 +24,10 @@ JPEG_QUALITY = 90
 # Longest side of the thumbnail the gallery shows in place of the Enhanced Image.
 THUMBNAIL_LONG_EDGE = 512
 THUMBNAIL_QUALITY = 80
+# Longest side of the preview the Photo screen shows in place of the full-size
+# images (about 300 kB), which it only loads when the User downloads or shares them.
+PREVIEW_LONG_EDGE = 1600
+PREVIEW_QUALITY = 80
 
 
 class UnreadableImageError(Exception):
@@ -93,15 +97,24 @@ def enhance_image(model: "AbstractModel", original: bytes) -> bytes:
     return buffer.getvalue()
 
 
-def _jpeg_thumbnail(image: Image.Image, icc_profile: bytes | None) -> bytes:
-    thumbnail = image.convert("RGB")
+def _jpeg_copy(
+    image: Image.Image, icc_profile: bytes | None, long_edge: int, quality: int
+) -> bytes:
+    """A JPEG copy of `image` with its long edge at most `long_edge`, and no EXIF."""
+    copy = image.convert("RGB")
     # Only ever scales down: a smaller image keeps its size.
-    thumbnail.thumbnail(
-        (THUMBNAIL_LONG_EDGE, THUMBNAIL_LONG_EDGE), Image.Resampling.LANCZOS
-    )
+    copy.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
-    thumbnail.save(buffer, "JPEG", quality=THUMBNAIL_QUALITY, icc_profile=icc_profile)
+    copy.save(buffer, "JPEG", quality=quality, icc_profile=icc_profile)
     return buffer.getvalue()
+
+
+def _jpeg_thumbnail(image: Image.Image, icc_profile: bytes | None) -> bytes:
+    return _jpeg_copy(image, icc_profile, THUMBNAIL_LONG_EDGE, THUMBNAIL_QUALITY)
+
+
+def _jpeg_preview(image: Image.Image, icc_profile: bytes | None) -> bytes:
+    return _jpeg_copy(image, icc_profile, PREVIEW_LONG_EDGE, PREVIEW_QUALITY)
 
 
 def make_thumbnail(enhanced: bytes) -> bytes:
@@ -127,3 +140,26 @@ def make_original_thumbnail(original: bytes) -> bytes:
             image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
         )
         return _jpeg_thumbnail(ImageOps.exif_transpose(image), icc_profile)
+
+
+def make_preview(enhanced: bytes) -> bytes:
+    """Return a ~1600 px JPEG copy of the Enhanced Image `enhanced`, for the Photo screen.
+
+    Like `make_thumbnail`, made from the Enhanced Image, so it matches its
+    orientation and carries no metadata.
+    """
+    with Image.open(io.BytesIO(enhanced)) as image:
+        return _jpeg_preview(image, image.info.get("icc_profile"))
+
+
+def make_original_preview(original: bytes) -> bytes:
+    """Return a ~1600 px JPEG copy of the uploaded `original`, for the Photo screen.
+
+    Like `make_original_thumbnail`: the EXIF orientation is applied and the rest
+    of the EXIF, GPS position included, is dropped.
+    """
+    with Image.open(io.BytesIO(original)) as image:
+        icc_profile = (
+            image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+        )
+        return _jpeg_preview(ImageOps.exif_transpose(image), icc_profile)

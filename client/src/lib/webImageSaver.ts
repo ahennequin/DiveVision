@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 
 import { AppError } from '@/i18n/errors';
 
-import type { ImageFile, ImageSaver, ZipResult } from './imageSaverTypes';
+import { ShareNeedsTap, type ImageFile, type ImageSaver, type ZipResult } from './imageSaverTypes';
 
 /** The browser features the saver uses, injectable so tests run without a browser. */
 export type BrowserEnv = {
@@ -124,6 +124,8 @@ export function createWebImageSaver(env: BrowserEnv): ImageSaver {
         } catch (e) {
           // Closing the share sheet is not an error.
           if (e instanceof Error && e.name === 'AbortError') return;
+          // The tap that asked to share is over (the fetch outlasted it).
+          if (e instanceof Error && e.name === 'NotAllowedError') throw new ShareNeedsTap();
           throw new AppError(SHARE_FAILED);
         }
       };

@@ -1,9 +1,11 @@
 import { Download, Share2 } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
-import { imageSaver as defaultSaver, type ImageSaver } from '@/lib/imageSaver';
+import { AppError } from '@/i18n/errors';
+import { imageSaver as defaultSaver, type ImageFile, type ImageSaver } from '@/lib/imageSaver';
+import { ShareNeedsTap } from '@/lib/imageSaverTypes';
 import { photoFilename } from '@/lib/photoFilename';
 import type { Photo, PhotoImages } from '@/lib/photos';
 import { space } from '@/theme/tokens';
@@ -24,8 +26,11 @@ type Props = {
 
 type Action = 'download' | 'share' | 'original';
 
-/** The Enhanced Image fetched ahead of a Share tap, for the signed URL it came from. */
-type PreparedShare = { url: string; open: () => Promise<void> } | { url: string; error: unknown };
+/**
+ * The Enhanced Image fetched by a Share tap, for the signed URL it came from; `needsTap` while the
+ * browser refused to share because that tap expired during the fetch.
+ */
+type PreparedShare = { url: string; open: () => Promise<void>; needsTap: boolean };
 
 /**
  * What a User can do with a Photo's images (design report 7, C3): Download (primary) and Share
@@ -38,7 +43,6 @@ export function PhotoActions({ photo, images, trailing, originalVariant = 'quiet
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [prepared, setPrepared] = useState<PreparedShare | null>(null);
-  const [shareAttempt, setShareAttempt] = useState(0);
 
   const run = async (action: Action, perform: () => Promise<void>) => {
     setBusy(action);
@@ -57,32 +61,28 @@ export function PhotoActions({ photo, images, trailing, originalVariant = 'quiet
   const enhancedFile = enhanced ? { url: enhanced, filename: photoFilename(photo, 'enhanced') } : null;
   const originalFile = original ? { url: original, filename: photoFilename(photo, 'original') } : null;
   const shareFile = enhancedFile && saver.canShare ? enhancedFile : null;
-  const shareUrl = shareFile?.url;
-  const shareName = shareFile?.filename;
+  const readyShare = shareFile && prepared?.url === shareFile.url ? prepared : null;
 
-  useEffect(() => {
-    if (!shareUrl || !shareName) return;
-    let live = true;
-    saver.prepareShare({ url: shareUrl, filename: shareName }).then(
-      (open) => live && setPrepared({ url: shareUrl, open }),
-      (e: unknown) => live && setPrepared({ url: shareUrl, error: e }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [saver, shareUrl, shareName, shareAttempt]);
-
-  const readyShare = prepared?.url === shareUrl ? prepared : null;
-  const share = () => {
-    if (!readyShare) return;
-    if ('open' in readyShare) {
-      void run('share', readyShare.open);
-      return;
-    }
-    setError(readyShare.error);
-    setPrepared(null);
-    setShareAttempt((n) => n + 1);
-  };
+  const share = (file: ImageFile) =>
+    run('share', async () => {
+      if (readyShare) {
+        setPrepared({ ...readyShare, needsTap: false });
+        try {
+          await readyShare.open();
+        } catch (e) {
+          throw e instanceof ShareNeedsTap ? new AppError('errors.image.shareFailed') : e;
+        }
+        return;
+      }
+      const open = await saver.prepareShare(file);
+      setPrepared({ url: file.url, open, needsTap: false });
+      try {
+        await open();
+      } catch (e) {
+        if (!(e instanceof ShareNeedsTap)) throw e;
+        setPrepared({ url: file.url, open, needsTap: true });
+      }
+    });
 
   return (
     <View style={styles.column}>
@@ -97,12 +97,12 @@ export function PhotoActions({ photo, images, trailing, originalVariant = 'quiet
       ) : null}
       {shareFile ? (
         <Button
-          label={t('photo.share')}
+          label={readyShare?.needsTap ? t('photo.shareReady') : t('photo.share')}
           variant="alt"
           icon={Share2}
-          busy={busy === 'share' || !readyShare}
+          busy={busy === 'share'}
           disabled={busy !== null}
-          onPress={share}
+          onPress={() => void share(shareFile)}
         />
       ) : null}
       {originalFile && saver.canDownload && originalVariant === 'alt' ? (

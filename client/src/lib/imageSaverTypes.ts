@@ -1,6 +1,18 @@
 /** One image to save or share: where to fetch it, and the file name to give it. */
 export type ImageFile = { url: string; filename: string };
 
+/**
+ * Thrown by a share opener when the browser refused to open the share sheet because the tap that
+ * asked for it is over (its user activation expired while the image was being fetched). Another
+ * tap on Share opens the sheet from the image already fetched.
+ */
+export class ShareNeedsTap extends Error {
+  constructor() {
+    super('The share sheet needs a fresh tap');
+    this.name = 'ShareNeedsTap';
+  }
+}
+
 /** What a zip download did: the file names that went into the zip, and those that could not be fetched. */
 export type ZipResult = { saved: string[]; failed: string[] };
 
@@ -19,10 +31,11 @@ export interface ImageSaver {
   /** Fetches the image and saves it under `filename`. Rejects with an `AppError` on failure. */
   download(image: ImageFile): Promise<void>;
   /**
-   * Fetches the image ahead of the tap and resolves to a function that opens the share sheet at
-   * once: a browser only lets a page share during the tap itself, which a fetch can outlast.
-   * Rejects with an `AppError` if the fetch fails; the opener resolves quietly if the User
-   * dismisses the sheet.
+   * Fetches the image (called on the Share tap, never ahead of it) and resolves to a function that
+   * opens the share sheet at once, as often as needed without fetching again. Rejects with an
+   * `AppError` if the fetch fails. The opener resolves quietly if the User dismisses the sheet,
+   * rejects with `ShareNeedsTap` if the tap expired during the fetch, and with an `AppError` on
+   * any other failure.
    */
   prepareShare(image: ImageFile): Promise<() => Promise<void>>;
   /**

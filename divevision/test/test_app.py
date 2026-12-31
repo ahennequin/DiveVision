@@ -113,6 +113,21 @@ def storage(monkeypatch):
         )
         or True,
     )
+    calls["original_previews"] = []
+    calls["original_preview_paths"] = []
+
+    def store_original_preview(photo_id, original, original_path):
+        path = supabase_api.original_preview_path_for(original_path)
+        calls["original_previews"].append((photo_id, path))
+        return path
+
+    monkeypatch.setattr(supabase_api, "store_original_preview", store_original_preview)
+    monkeypatch.setattr(
+        supabase_api,
+        "record_original_preview_path",
+        lambda photo_id, path: calls["original_preview_paths"].append((photo_id, path))
+        or True,
+    )
     return calls
 
 
@@ -242,7 +257,10 @@ def test_upload_removes_original_when_photo_is_deleted_mid_upload(
         (supabase_api.IMAGES_BUCKET, [original_path]),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            [supabase_api.original_thumbnail_path_for(original_path)],
+            [
+                supabase_api.original_thumbnail_path_for(original_path),
+                supabase_api.original_preview_path_for(original_path),
+            ],
         ),
     ]
     assert queue.jobs == []
@@ -354,7 +372,10 @@ def test_upload_rolls_back_when_queue_rejects_job(signed_in, storage):
         (supabase_api.IMAGES_BUCKET, [original_path]),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            [supabase_api.original_thumbnail_path_for(original_path)],
+            [
+                supabase_api.original_thumbnail_path_for(original_path),
+                supabase_api.original_preview_path_for(original_path),
+            ],
         ),
     ]
 
@@ -830,7 +851,7 @@ def test_upload_removes_the_original_thumbnail_when_photo_is_deleted_mid_upload(
     [(photo_id, thumbnail_path)] = storage["original_thumbnails"]
     assert (
         supabase_api.PROCESSED_IMAGES_BUCKET,
-        [thumbnail_path],
+        [thumbnail_path, storage["original_previews"][0][1]],
     ) in storage["deleted_images"]
 
 
@@ -846,5 +867,34 @@ def test_upload_removes_the_original_thumbnail_when_queue_rejects_job(
     [(_, thumbnail_path)] = storage["original_thumbnails"]
     assert (
         supabase_api.PROCESSED_IMAGES_BUCKET,
-        [thumbnail_path],
+        [thumbnail_path, storage["original_previews"][0][1]],
     ) in storage["deleted_images"]
+
+
+# -- preview of the Original --------------------------------------------------------
+
+
+def test_upload_stores_and_records_the_original_preview(signed_in, queue, storage):
+    response = _upload(_image_bytes("JPEG"), "a.jpg", "image/jpeg")
+    assert response.status_code == 202
+    photo_id = response.json()["id"]
+    path = f"{USER_ID}/{photo_id}_orig_preview.jpg"
+    assert storage["original_previews"] == [(photo_id, path)]
+    assert storage["original_preview_paths"] == [(photo_id, path)]
+
+
+def test_upload_still_enhances_when_the_original_preview_cannot_be_stored(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "store_original_preview", lambda *a: None)
+    assert _upload(_image_bytes()).status_code == 202
+    assert storage["original_preview_paths"] == []
+    assert len(queue.jobs) == 1
+
+
+def test_upload_still_enhances_when_the_preview_path_cannot_be_recorded(
+    signed_in, queue, storage, monkeypatch
+):
+    monkeypatch.setattr(supabase_api, "record_original_preview_path", lambda *a: False)
+    assert _upload(_image_bytes()).status_code == 202
+    assert len(queue.jobs) == 1

@@ -305,15 +305,21 @@ def test_mark_photo_completed(mock_admin_client):
             "retry_count": 0,
             "processed_path": "user-123/a.png",
             "thumbnail_path": None,
+            "preview_path": None,
         }
     )
 
 
-def test_mark_photo_completed_records_the_thumbnail_path(mock_admin_client):
+def test_mark_photo_completed_records_the_thumbnail_and_preview_paths(
+    mock_admin_client,
+):
     update = _update_call(mock_admin_client, [{"id": "photo-1"}])
     assert (
         supabase_api.mark_photo_completed(
-            "photo-1", "user-123/a.jpg", "user-123/a_thumb.jpg"
+            "photo-1",
+            "user-123/a.jpg",
+            "user-123/a_thumb.jpg",
+            "user-123/a_preview.jpg",
         )
         is True
     )
@@ -323,6 +329,7 @@ def test_mark_photo_completed_records_the_thumbnail_path(mock_admin_client):
             "retry_count": 0,
             "processed_path": "user-123/a.jpg",
             "thumbnail_path": "user-123/a_thumb.jpg",
+            "preview_path": "user-123/a_preview.jpg",
         }
     )
 
@@ -410,7 +417,9 @@ def test_delete_photo_removes_objects_and_row(mock_admin_client, monkeypatch):
             [
                 "user-123/a.jpg",
                 "user-123/a.png",
+                "user-123/a_orig_preview.jpg",
                 "user-123/a_orig_thumb.jpg",
+                "user-123/a_preview.jpg",
                 "user-123/a_thumb.jpg",
             ],
         ),
@@ -464,7 +473,13 @@ def test_delete_photo_removes_enhanced_image_without_processed_path(
         (supabase_api.IMAGES_BUCKET, ["user-123/a.jpg"]),
         (
             supabase_api.PROCESSED_IMAGES_BUCKET,
-            ["user-123/a.jpg", "user-123/a_orig_thumb.jpg", "user-123/a_thumb.jpg"],
+            [
+                "user-123/a.jpg",
+                "user-123/a_orig_preview.jpg",
+                "user-123/a_orig_thumb.jpg",
+                "user-123/a_preview.jpg",
+                "user-123/a_thumb.jpg",
+            ],
         ),
     ]
 
@@ -526,13 +541,19 @@ def test_delete_account_removes_photos_and_auth_user(mock_admin_client, monkeypa
             [
                 "user-123/a.jpg",
                 "user-123/a.png",
+                "user-123/a_orig_preview.jpg",
                 "user-123/a_orig_thumb.jpg",
+                "user-123/a_preview.jpg",
                 "user-123/a_thumb.jpg",
                 "user-123/b.jpg",
+                "user-123/b_orig_preview.jpg",
                 "user-123/b_orig_thumb.jpg",
+                "user-123/b_preview.jpg",
                 "user-123/b_thumb.jpg",
                 "user-123/c.jpg",
+                "user-123/c_orig_preview.jpg",
                 "user-123/c_orig_thumb.jpg",
+                "user-123/c_preview.jpg",
                 "user-123/c_thumb.jpg",
             ],
         ),

@@ -28,7 +28,7 @@ import { useLocale } from "@/i18n/useLanguage";
 import { getApi } from "@/lib/api";
 import { useUserId } from "@/lib/auth";
 import { notifyPhotoDeleted } from "@/lib/photoEvents";
-import { isInProgress, type Neighbours } from "@/lib/photos";
+import { isInProgress, previewOf, type Neighbours } from "@/lib/photos";
 import { swipeDirection, usePhotoNavigation } from "@/lib/usePhotoNavigation";
 import { useMyPhotos } from "@/lib/useMyPhotos";
 import { useSharedGallery, type GalleryList } from "@/lib/sharedGallery";
@@ -230,8 +230,8 @@ function PhotoView({
 
   const stage = showsComparison ? (
     <BeforeAfter
-      before={images.original!}
-      after={images.enhanced!}
+      before={previewOf(images, "original")!}
+      after={previewOf(images, "enhanced")!}
       reveal={reveal}
       edgeToEdge={!twoPanes}
     />
@@ -241,7 +241,7 @@ function PhotoView({
       {images.original ? (
         <Image
           testID="original-image"
-          source={{ uri: images.original }}
+          source={{ uri: previewOf(images, "original")! }}
           style={[
             styles.original,
             originalFilter ? ({ filter: originalFilter } as ImageStyle) : null,
